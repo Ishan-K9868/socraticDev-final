@@ -220,7 +220,7 @@ function Hero() {
                                 </motion.div>
                             </Link>
                             <motion.a
-                                href="https://www.youtube.com/watch?v=RUr-bRbWn4c"
+                                href="https://www.youtube.com/watch?v=8XiThiB6904"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 whileHover={{ scale: 1.05 }}

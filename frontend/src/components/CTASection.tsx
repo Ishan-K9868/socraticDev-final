@@ -120,7 +120,7 @@ function CTASection() {
                                         </span>
                                     </Button>
                                 </Link>
-                                <a href="https://www.youtube.com/watch?v=RUr-bRbWn4c" target="_blank" rel="noopener noreferrer">
+                                <a href="https://www.youtube.com/watch?v=8XiThiB6904" target="_blank" rel="noopener noreferrer">
                                     <Button variant="secondary" size="lg" className="group">
                                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
