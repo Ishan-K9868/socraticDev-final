@@ -388,6 +388,7 @@ function DojoHub({ onSelectChallenge, selectedLanguage = 'python', onLanguageCha
                     </p>
                 </div>
 
+                <Link to="/arena" className="block mb-6 rounded-2xl p-5 border border-orange-400/40 bg-orange-500/10 hover:bg-orange-500/20"><strong>AI Interview Arena ↗</strong><p>Repair a multi-file repository with Gemini Flash and real tests.</p></Link>
                 {/* Challenge Grid */}
                 <div ref={cardsRef} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {challengeCards.map((card) => {

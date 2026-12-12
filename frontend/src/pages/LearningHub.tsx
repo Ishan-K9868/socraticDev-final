@@ -349,6 +349,7 @@ function LearningHub() {
                     </p>
                 </motion.div>
 
+                <Link to="/arena" className="block mb-5 rounded-2xl p-6 border border-orange-400/40 bg-orange-500/10 hover:bg-orange-500/20"><strong className="text-xl">AI Interview Arena ↗</strong><p>Practice repository debugging with Gemini Flash, hidden tests and timed mock interviews.</p></Link>
                 {/* Tools Grid - Bento Style */}
                 <div className="grid grid-cols-12 gap-5">
                     {/* Dojo - Large */}

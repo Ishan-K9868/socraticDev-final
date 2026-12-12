@@ -1,5 +1,5 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useStore } from './store/useStore';
 import LandingPage from './pages/LandingPage';
 import AppPage from './pages/AppPage';
@@ -37,6 +37,8 @@ import {
     CookiePage,
     SecurityPage
 } from './pages';
+
+const Arena = lazy(() => import('./features/arena/Arena'));
 
 function App() {
     const { theme, isLoading, setLoading, cursorEnabled } = useStore();
@@ -108,6 +110,7 @@ function App() {
                     <Route path="/build" element={<BuildModePage />} />
                     <Route path="/learn" element={<LearningHub />} />
                     <Route path="/dojo" element={<DojoPage />} />
+                    <Route path="/arena/:attempt?" element={<Suspense fallback={<Loader />}><Arena /></Suspense>} />
                     <Route path="/visualizer" element={<CodeVisualizer />} />
                     <Route path="/srs" element={<SRSDashboard />} />
                     <Route path="/srs/review" element={<ReviewSession />} />

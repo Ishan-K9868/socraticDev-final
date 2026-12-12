@@ -164,6 +164,7 @@ from .api.query import router as query_router
 from .api.projects import router as projects_router
 from .api.visualization import router as visualization_router
 from .api.health import router as health_router
+from .arena.api import router as arena_router
 
 # Include routers
 app.include_router(upload_router, prefix=f"{settings.api_prefix}")
@@ -171,6 +172,7 @@ app.include_router(query_router, prefix=f"{settings.api_prefix}")
 app.include_router(projects_router, prefix=f"{settings.api_prefix}")
 app.include_router(visualization_router, prefix=f"{settings.api_prefix}")
 app.include_router(health_router)
+app.include_router(arena_router, prefix=settings.api_prefix)
 
 
 if __name__ == "__main__":

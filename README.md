@@ -43,6 +43,8 @@ Core goals:
 - Provide a closed loop: ask -> practice -> visualize -> review -> track.
 
 ## Quick Start
+See [AI Interview Arena setup and grading](backend/ARENA.md) for the optional sandbox images, worker and Gemini configuration.
+
 ### Prerequisites
 - Python `3.11+`
 - Node.js `20+`
