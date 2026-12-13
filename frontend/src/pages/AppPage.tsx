@@ -20,6 +20,8 @@ type SidebarTab = 'chat' | 'upload' | 'graph' | 'metrics' | 'settings';
 
 function AppPage() {
     const containerRef = useRef<HTMLDivElement>(null);
+    const [mobileSource, showMobileSource] = useState(false);
+    const [revealLine, reveal] = useState<number>();
     const [sidebarTab, setSidebarTab] = useState<SidebarTab>('chat');
     const [showOnboarding, setShowOnboarding] = useState(false);
     const [selectedExampleId, setSelectedExampleId] = useState(EXAMPLE_PROJECTS[0]?.id || '');
@@ -262,14 +264,14 @@ function AppPage() {
                     {isGraphView ? (
                         /* Full-width Graph View */
                         <div className="app-panel flex-1 flex flex-col bg-[color:var(--color-bg-secondary)] overflow-hidden">
-                            <GraphPanel projectName={projectContext?.name} />
+                            <GraphPanel key={projectContext?.id} navigate={(tab,line)=>{reveal(line);setSidebarTab(tab);showMobileSource(tab==='chat' && window.innerWidth<768)}} />
                         </div>
                     ) : (
                         <>
                             {/* Left Panel - Chat, Upload, Metrics, or Settings */}
                             <div className="app-panel w-full md:w-1/2 lg:w-2/5 border-r border-[color:var(--color-border)] flex flex-col bg-[color:var(--color-bg-secondary)] overflow-hidden">
                                 {sidebarTab === 'chat' && <ChatPanel />}
-                                {sidebarTab === 'upload' && <ProjectUpload />}
+                                {sidebarTab === 'upload' && <ProjectUpload onGraph={()=>setSidebarTab('graph')} onOpen={()=>{reveal(undefined);showMobileSource(window.innerWidth<768)}} />}
                                 {sidebarTab === 'metrics' && <MetricsDashboard />}
                                 {sidebarTab === 'settings' && (
                                     <div className="p-6 overflow-y-auto">
@@ -380,8 +382,9 @@ function AppPage() {
                             </div>
 
                             {/* Right Panel - Code Editor */}
-                            <div className="app-panel hidden md:flex flex-1 flex-col overflow-hidden">
-                                <CodeEditor
+                            <div className={`app-panel ${mobileSource?'fixed inset-0 z-50 flex bg-[color:var(--color-bg-secondary)] md:static':'hidden'} md:flex flex-1 flex-col overflow-hidden`}>
+                                {mobileSource && <button className="md:hidden p-3 text-left" onClick={()=>showMobileSource(false)}>← Back to project</button>}
+                                <CodeEditor revealLine={revealLine}
                                     key={activeDocument?.id || 'scratch-editor'}
                                     value={activeDocument?.content || ''}
                                     filename={activeDocument?.name || 'scratch.py'}

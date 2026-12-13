@@ -5,6 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 import uuid
+import threading
+from .services.code_index import index
 from datetime import datetime
 
 from .config import settings
@@ -24,7 +26,13 @@ async def lifespan(app: FastAPI):
         "version": settings.app_version,
         "environment": settings.environment
     })
-    yield
+    stop = threading.Event()
+    worker = threading.Thread(target=index.run, args=(stop,), daemon=True, name="code-index")
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
     logger.info("Shutting down GraphRAG System")
 
 

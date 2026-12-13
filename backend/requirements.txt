@@ -8,6 +8,7 @@ python-multipart==0.0.6
 # Database drivers
 neo4j==5.14.1
 chromadb==0.4.15
+numpy==1.26.4
 redis==5.0.1
 psycopg2-binary==2.9.9
 

@@ -338,7 +338,7 @@ class TestRelationshipOperations:
         assert mock_neo4j_manager.execute_write_with_retry.call_count == 2
         queries = [call.args[0] for call in mock_neo4j_manager.execute_write_with_retry.call_args_list]
         assert any("MERGE (target:ExternalModule" in query for query in queries)
-        assert any("MATCH (target {id: rel.target_id})" in query for query in queries)
+        assert any("MATCH (target:CodeNode {id: rel.target_id})" in query for query in queries)
     
     @pytest.mark.asyncio
     async def test_create_relationships_batch_by_type(self, graph_service, mock_neo4j_manager):
@@ -382,7 +382,7 @@ class TestGraphQueries:
             }
         ]
         
-        callers = await graph_service.find_callers("func-2")
+        callers = await graph_service.find_callers("func-2", project_id="project-123")
         
         assert len(callers) == 1
         assert callers[0].name == "caller_func"
@@ -397,7 +397,7 @@ class TestGraphQueries:
         """Test finding callers when none exist."""
         mock_neo4j_manager.execute_with_retry.return_value = []
         
-        callers = await graph_service.find_callers("func-1")
+        callers = await graph_service.find_callers("func-1", project_id="project-123")
         assert callers == []
     
     @pytest.mark.asyncio
@@ -418,7 +418,7 @@ class TestGraphQueries:
             }
         ]
         
-        deps = await graph_service.find_dependencies("func-1")
+        deps = await graph_service.find_dependencies("func-1", project_id="project-123")
         
         assert len(deps) == 1
         assert deps[0].name == "dependency_func"
@@ -496,171 +496,51 @@ class TestImpactAnalysis:
     @pytest.mark.asyncio
     async def test_impact_analysis_simple(self, graph_service, mock_neo4j_manager):
         """Test simple impact analysis without cycles."""
-        # Mock root function
-        mock_neo4j_manager.execute_with_retry.side_effect = [
-            # Root query
-            [{
-                "f": {
-                    "id": "func-1",
-                    "project_id": "project-123",
-                    "name": "root_func",
-                    "file_path": "/test.py",
-                    "start_line": 1,
-                    "end_line": 10,
-                    "language": "python",
-                    "labels": ["Function"]
-                }
-            }],
-            # Dependencies query
-            [
-                {
-                    "dep": {
-                        "id": "func-2",
-                        "project_id": "project-123",
-                        "name": "dep_func",
-                        "file_path": "/test.py",
-                        "start_line": 20,
-                        "end_line": 30,
-                        "language": "python",
-                        "labels": ["Function"]
-                    },
-                    "depth": 1,
-                    "node_ids": ["func-1", "func-2"]
-                }
-            ]
-        ]
-        
-        result = await graph_service.impact_analysis("func-1", max_depth=5)
-        
-        assert result.root.name == "root_func"
-        assert len(result.dependencies) == 1
-        assert result.dependencies[0].entity.name == "dep_func"
-        assert result.dependencies[0].depth == 1
-        assert result.max_depth == 5
-        assert result.truncated is False
-        assert len(result.circular_dependencies) == 0
-    
+        await self.check_impact(graph_service, mock_neo4j_manager,
+                                {"a":["b","c"], "b":["d"], "c":["d"]}, ["b","c","d"])
+
     @pytest.mark.asyncio
     async def test_impact_analysis_with_cycle(self, graph_service, mock_neo4j_manager):
-        """Test impact analysis with circular dependency."""
-        mock_neo4j_manager.execute_with_retry.side_effect = [
-            # Root query
-            [{
-                "f": {
-                    "id": "func-1",
-                    "project_id": "project-123",
-                    "name": "func_a",
-                    "file_path": "/test.py",
-                    "start_line": 1,
-                    "end_line": 10,
-                    "language": "python",
-                    "labels": ["Function"]
-                }
-            }],
-            # Dependencies with cycle: func-1 -> func-2 -> func-3 -> func-1
-            [
-                {
-                    "dep": {
-                        "id": "func-2",
-                        "project_id": "project-123",
-                        "name": "func_b",
-                        "file_path": "/test.py",
-                        "start_line": 20,
-                        "end_line": 30,
-                        "language": "python",
-                        "labels": ["Function"]
-                    },
-                    "depth": 1,
-                    "node_ids": ["func-1", "func-2"]
-                },
-                {
-                    "dep": {
-                        "id": "func-3",
-                        "project_id": "project-123",
-                        "name": "func_c",
-                        "file_path": "/test.py",
-                        "start_line": 40,
-                        "end_line": 50,
-                        "language": "python",
-                        "labels": ["Function"]
-                    },
-                    "depth": 2,
-                    "node_ids": ["func-1", "func-2", "func-3"]
-                },
-                {
-                    "dep": {
-                        "id": "func-1",
-                        "project_id": "project-123",
-                        "name": "func_a",
-                        "file_path": "/test.py",
-                        "start_line": 1,
-                        "end_line": 10,
-                        "language": "python",
-                        "labels": ["Function"]
-                    },
-                    "depth": 3,
-                    "node_ids": ["func-1", "func-2", "func-3", "func-1"]
-                }
-            ]
-        ]
-        
-        result = await graph_service.impact_analysis("func-1", max_depth=5)
-        
-        assert len(result.circular_dependencies) > 0
-        # Should detect the cycle
-        cycle = result.circular_dependencies[0]
-        assert "func-1" in cycle
-        assert "func-2" in cycle
-        assert "func-3" in cycle
-    
+        tree = await self.check_impact(graph_service, mock_neo4j_manager,
+                                       {"a":["b"],"b":["c"],"c":["a"]}, ["b","c"])
+        assert tree.circular_dependencies == [["a","b","c","a"]]
+
     @pytest.mark.asyncio
     async def test_impact_analysis_max_depth(self, graph_service, mock_neo4j_manager):
-        """Test impact analysis respects max depth."""
-        mock_neo4j_manager.execute_with_retry.side_effect = [
-            [{
-                "f": {
-                    "id": "func-1",
-                    "project_id": "project-123",
-                    "name": "root",
-                    "file_path": "/test.py",
-                    "start_line": 1,
-                    "end_line": 10,
-                    "language": "python",
-                    "labels": ["Function"]
-                }
-            }],
-            [
-                {
-                    "dep": {
-                        "id": f"func-{i}",
-                        "project_id": "project-123",
-                        "name": f"dep_{i}",
-                        "file_path": "/test.py",
-                        "start_line": i * 10,
-                        "end_line": i * 10 + 10,
-                        "language": "python",
-                        "labels": ["Function"]
-                    },
-                    "depth": i,
-                    "node_ids": [f"func-{j}" for j in range(i+1)]
-                }
-                for i in range(1, 6)
-            ]
-        ]
-        
-        result = await graph_service.impact_analysis("func-1", max_depth=5)
-        
-        # Should have dependencies at max depth
-        assert any(d.depth == 5 for d in result.dependencies)
-        assert result.truncated is True
-    
+        tree = await self.check_impact(graph_service, mock_neo4j_manager,
+                                       {"a":["b"], "b":["c"]}, ["b"], depth=1)
+        assert tree.truncated
+
+    async def check_impact(self, service, neo, callers, expected, depth=5):
+        def node(name):
+            return dict(id=name, project_id="project-123", name=name, file_path="test.py",
+                        start_line=1, end_line=2, language="python", labels=["Function"])
+
+        async def fetch(query, params):
+            assert params["project_id"] == "project-123"
+            if "frontier" not in params:
+                return [{"f":node("a")}]
+            assert "(dep)-[:CALLS]->(target)" in query
+            return [{"dep":node(dep), "parent":parent} for parent in params["frontier"]
+                    for dep in callers.get(parent, [])]
+
+        neo.execute_with_retry.side_effect = fetch
+        result = await service.impact_analysis("a", project_id="project-123", max_depth=depth)
+        assert result.root.name == "a"
+        assert [n.entity.name for n in result.dependencies] == expected
+        assert all(n.depth == len(n.path)-1 for n in result.dependencies)
+        assert result.max_depth == depth
+        if depth == 5:
+            assert not result.truncated
+        return result
+
     @pytest.mark.asyncio
     async def test_impact_analysis_function_not_found(self, graph_service, mock_neo4j_manager):
         """Test impact analysis for non-existent function."""
         mock_neo4j_manager.execute_with_retry.return_value = []
         
         with pytest.raises(DatabaseQueryError, match="Function .* not found"):
-            await graph_service.impact_analysis("nonexistent")
+            await graph_service.impact_analysis("nonexistent", project_id="project-123")
 
 
 class TestGraphVisualization:

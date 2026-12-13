@@ -353,13 +353,14 @@ export const useStore = create<AppState>()(
                 });
             },
 
-            clearProject: () => set({
+            clearProject: () => set(state=>({
+                editorDocuments:state.editorDocuments.map(doc=>doc.source==='project'?{...doc,linkedProjectFileId:undefined}:doc),
                 projectContext: null,
                 projectFiles: [],
                 selectedFile: null,
                 dependencyGraph: null,
                 projectStats: null,
-            }),
+            })),
 
             // Metric Actions
             incrementMetric: (metric) => set((state) => ({

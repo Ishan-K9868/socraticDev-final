@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Explorer } from '../graph/GraphPanel';
+import type { Data } from '../graph/model';
 import { Link } from 'react-router-dom';
-import Editor, { DiffEditor, loader } from '@monaco-editor/react';
-import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
-import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker.js?worker';
-import 'monaco-editor/esm/vs/basic-languages/python/python.contribution.js';
-import 'monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution.js';
-import 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js';
+import { DiffEditor } from '@monaco-editor/react';
+import Editor from '../editor/LocalEditor';
 import {
     api,
     Draft,
@@ -15,9 +13,6 @@ import {
     Result,
     Session,
 } from './api';
-
-self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
-loader.config({ monaco });
 
 function Chat({
     s,
@@ -163,6 +158,21 @@ export default function Workspace({
         c = s.challenge;
     const [draft, setDraft] = useState(s.draft);
     const files = Object.keys(c.files);
+    const jump = useRef<number>();
+    const graph = useRef<HTMLDialogElement>(null);
+    const [map, setMap] = useState<Data>();
+    const [graphError, setGraphError] = useState('');
+    async function explore() {
+        graph.current?.showModal();
+        setGraphError('');
+        setMap(undefined);
+        try {
+            if (!locked) await flush();
+            setMap(await api<Data>(url + '/graph'));
+        } catch (e) {
+            setGraphError(message(e));
+        }
+    }
     const [file, setFile] = useState(files[0]),
         [view, setView] = useState('Editor'),
         [panel, setPanel] = useState(s.report ? 'Report' : 'Ticket');
@@ -288,6 +298,33 @@ export default function Workspace({
     const time = Math.max(0, seconds);
     return (
         <div className="ar-space">
+            <dialog
+                ref={graph}
+                className="cx-dialog"
+                aria-label="Repository graph"
+                onClose={() => setMap(undefined)}
+            >
+                <Explorer
+                    key={map ? 'ready' : 'loading'}
+                    name={
+                        c.title +
+                        (s.deadline && !s.report
+                            ? ' · ' + seconds + 's left'
+                            : '')
+                    }
+                    data={map}
+                    error={graphError}
+                    close={() => graph.current?.close()}
+                    open={(node) => {
+                        if (!files.includes(node.file_path)) return;
+                        jump.current = node.start_line;
+                        setFile(node.file_path);
+                        setSelection('');
+                        setView('Editor');
+                        graph.current?.close();
+                    }}
+                />
+            </dialog>
             <div className="ar-bar">
                 {latest.current === saved.current || expired ? (
                     <Link to="/arena">← Library</Link>
@@ -300,6 +337,11 @@ export default function Workspace({
                     /{String(c.id).padStart(2, '0')} &nbsp; {c.title}
                 </strong>
                 <span className="ar-spacer" />
+                {s.mode !== 'warmup' && (
+                    <button disabled={!!running} onClick={explore}>
+                        Graph
+                    </button>
+                )}
                 <small>
                     {s.report ? 'Submitted' : status} · {modeLabel[s.mode]}
                 </small>
@@ -358,6 +400,7 @@ export default function Workspace({
                             key={f}
                             aria-pressed={f === file}
                             onClick={() => {
+                                jump.current = undefined;
                                 setFile(f);
                                 setSelection('');
                                 setView('Editor');
@@ -440,13 +483,20 @@ export default function Workspace({
                             />
                         ) : view === 'Editor' ? (
                             <Editor
-                                key={file}
+                                key={file + ':' + (jump.current || '')}
                                 path={s.id + '/' + file}
                                 language={editorLanguage}
                                 theme="vs-dark"
                                 value={content}
                                 options={options}
                                 onMount={(ed) => {
+                                    if (jump.current) {
+                                        ed.setPosition({
+                                            lineNumber: jump.current,
+                                            column: 1,
+                                        });
+                                        ed.revealLineInCenter(jump.current);
+                                    }
                                     ed.onDidChangeCursorSelection((e) =>
                                         setSelection(
                                             ed

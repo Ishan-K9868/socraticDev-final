@@ -5,8 +5,10 @@ coordinating operations across Graph Service and Vector Service.
 """
 
 import logging
+import json
 from typing import List, Dict, Optional, Any, Tuple
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
+from fastapi.encoders import jsonable_encoder
 
 from ..models.base import CodeEntity, EntityType, RelationshipType
 from ..config import settings
@@ -71,7 +73,7 @@ class GraphFilters:
 
 class QueryService:
     """Service for coordinating query operations across graph and vector services."""
-    
+
     def __init__(
         self,
         graph_service: Optional[GraphService] = None,
@@ -89,11 +91,11 @@ class QueryService:
             from .neo4j_manager import get_neo4j_manager
             neo4j_manager = get_neo4j_manager()
             graph_service = GraphService(neo4j_manager)
-        
+
         self.graph_service = graph_service
         self.vector_service = vector_service or VectorService()
         self.cache_service = cache_service or CacheService()
-    
+
     async def find_callers(
         self,
         function_id: str,
@@ -112,9 +114,9 @@ class QueryService:
         """
         import time
         start_time = time.time()
-        
+
         logger.info(f"Finding callers for function: {function_id} in project: {project_id}")
-        
+
         # Check cache first
         if use_cache:
             cache_key = self.cache_service.build_callers_key(function_id, project_id)
@@ -122,13 +124,13 @@ class QueryService:
             if cached_result:
                 logger.info(f"Returning cached result for find_callers")
                 return QueryResult(**cached_result)
-        
+
         try:
             # Use graph service to find callers
             callers = await self.graph_service.find_callers(function_id, project_id)
-            
+
             query_time_ms = (time.time() - start_time) * 1000
-            
+
             result = QueryResult(
                 entities=callers,
                 count=len(callers),
@@ -139,19 +141,19 @@ class QueryService:
                     'query_type': 'find_callers'
                 }
             )
-            
+
             # Cache the result
             if use_cache:
                 cache_key = self.cache_service.build_callers_key(function_id, project_id)
-                self.cache_service.set(cache_key, asdict(result))
-            
+                self.cache_service.set(cache_key, jsonable_encoder(result))
+
             logger.info(f"Found {len(callers)} callers in {query_time_ms:.2f}ms")
             return result
-            
+
         except Exception as e:
             logger.error(f"Failed to find callers: {e}")
             raise
-    
+
     async def find_dependencies(
         self,
         function_id: str,
@@ -170,9 +172,9 @@ class QueryService:
         """
         import time
         start_time = time.time()
-        
+
         logger.info(f"Finding dependencies for function: {function_id} in project: {project_id}")
-        
+
         # Check cache first
         if use_cache:
             cache_key = self.cache_service.build_dependencies_key(function_id, project_id)
@@ -180,13 +182,13 @@ class QueryService:
             if cached_result:
                 logger.info(f"Returning cached result for find_dependencies")
                 return QueryResult(**cached_result)
-        
+
         try:
             # Use graph service to find dependencies
             dependencies = await self.graph_service.find_dependencies(function_id, project_id)
-            
+
             query_time_ms = (time.time() - start_time) * 1000
-            
+
             result = QueryResult(
                 entities=dependencies,
                 count=len(dependencies),
@@ -197,19 +199,19 @@ class QueryService:
                     'query_type': 'find_dependencies'
                 }
             )
-            
+
             # Cache the result
             if use_cache:
                 cache_key = self.cache_service.build_dependencies_key(function_id, project_id)
-                self.cache_service.set(cache_key, asdict(result))
-            
+                self.cache_service.set(cache_key, jsonable_encoder(result))
+
             logger.info(f"Found {len(dependencies)} dependencies in {query_time_ms:.2f}ms")
             return result
-            
+
         except Exception as e:
             logger.error(f"Failed to find dependencies: {e}")
             raise
-    
+
     async def impact_analysis(
         self,
         function_id: str,
@@ -229,15 +231,15 @@ class QueryService:
             ImpactResult with affected entities and dependency tree
         """
         logger.info(f"Performing impact analysis for function: {function_id} in project: {project_id}")
-        
+
         # Check cache first
         if use_cache:
-            cache_key = self.cache_service.build_impact_key(function_id, project_id)
+            cache_key = self.cache_service.build_impact_key(function_id, project_id) + f":incoming:{max_depth}"
             cached_result = self.cache_service.get(cache_key)
             if cached_result:
                 logger.info(f"Returning cached result for impact_analysis")
                 return ImpactResult(**cached_result)
-        
+
         try:
             # Use graph service for impact analysis
             impact_tree = await self.graph_service.impact_analysis(
@@ -245,106 +247,68 @@ class QueryService:
                 project_id=project_id,
                 max_depth=max_depth
             )
-            
+
             # Extract entities from dependency nodes
             affected_entities = [dep.entity for dep in impact_tree.dependencies]
-            
+
             result = ImpactResult(
                 target_entity=impact_tree.root,
                 affected_entities=affected_entities,
-                dependency_tree={},  # TODO: Build tree structure
+                dependency_tree={"paths": [d.path for d in impact_tree.dependencies], "truncated": impact_tree.truncated},
                 max_depth=impact_tree.max_depth,
                 total_affected=len(affected_entities),
                 has_cycles=len(impact_tree.circular_dependencies) > 0,
                 cycle_paths=impact_tree.circular_dependencies
             )
-            
+
             # Cache the result
             if use_cache:
-                cache_key = self.cache_service.build_impact_key(function_id, project_id)
-                self.cache_service.set(cache_key, asdict(result))
-            
+                cache_key = self.cache_service.build_impact_key(function_id, project_id) + f":incoming:{max_depth}"
+                self.cache_service.set(cache_key, jsonable_encoder(result))
+
             logger.info(
                 f"Impact analysis complete: {result.total_affected} affected entities, "
                 f"cycles: {result.has_cycles}"
             )
             return result
-            
+
         except Exception as e:
             logger.error(f"Failed to perform impact analysis: {e}")
             raise
-    
+
     async def semantic_search(
-        self,
-        query: str,
-        project_ids: List[str],
-        top_k: int = 20,
-        use_cache: bool = True
+        self, query: str, project_ids: List[str], top_k: int = 20
     ) -> List[SearchResult]:
-        """Perform semantic code search across projects.
-        
-        Args:
-            query: Search query string
-            project_ids: List of project identifiers to search
-            top_k: Maximum number of results to return
-            use_cache: Whether to use cache (default: True)
-            
-        Returns:
-            List of search results with similarity scores
-        """
-        logger.info(f"Performing semantic search for query: '{query}' across {len(project_ids)} projects")
-        
-        # Check cache first
-        if use_cache:
-            cache_key = self.cache_service.build_search_key(query, project_ids)
-            cached_result = self.cache_service.get(cache_key)
-            if cached_result:
-                logger.info(f"Returning cached result for semantic_search")
-                return [SearchResult(**r) for r in cached_result]
-        
-        try:
-            all_results = []
-            
-            # Search each project
-            for project_id in project_ids:
-                # Use vector service for semantic search
-                vector_results = self.vector_service.semantic_search(
-                    query=query,
-                    project_id=project_id,
-                    top_k=top_k
-                )
-                
-                # Convert to SearchResult objects
-                for result in vector_results:
-                    entity = await self._get_entity_by_id(result['entity_id'], project_id)
-                    if entity:
-                        # Create snippet from entity body or signature
-                        snippet = self._create_snippet(entity)
-                        
-                        search_result = SearchResult(
-                            entity=entity,
-                            similarity=result['similarity'],
-                            file_path=entity.file_path,
-                            snippet=snippet
-                        )
-                        all_results.append(search_result)
-            
-            # Sort by similarity (descending) and limit to top_k
-            all_results.sort(key=lambda x: x.similarity, reverse=True)
-            all_results = all_results[:top_k]
-            
-            # Cache the result
-            if use_cache:
-                cache_key = self.cache_service.build_search_key(query, project_ids)
-                self.cache_service.set(cache_key, [asdict(r) for r in all_results])
-            
-            logger.info(f"Semantic search returned {len(all_results)} results")
-            return all_results
-            
-        except Exception as e:
-            logger.error(f"Failed to perform semantic search: {e}")
-            raise
-    
+        """Hydrate local matches with a declaration from the same source span."""
+        import asyncio
+        from .code_index import index
+
+        ranked = []
+        for project in project_ids:
+            result = await asyncio.to_thread(index.search, project, query, limit=top_k)
+            ranked.extend(dict(hit, project=project) for hit in result["results"])
+        hits = sorted(ranked, key=lambda hit: -hit["score"])[:top_k]
+        if not hits:
+            return []
+        records = await self.graph_service.neo4j.execute_with_retry(
+            """
+            UNWIND $hits AS hit
+            MATCH (e:CodeNode {project_id:hit.project, file_path:hit.file_path})
+            WHERE e:File OR ((e:Function OR e:Class) AND e.start_line <= hit.end_line AND e.end_line >= hit.start_line)
+            WITH e, hit ORDER BY
+              CASE WHEN e:File THEN 2 WHEN toLower(e.name) CONTAINS toLower($query) THEN 0 ELSE 1 END,
+              abs(e.start_line-hit.start_line), e.id
+            WITH hit, head(collect(e {.*, labels:labels(e)})) AS entity
+            RETURN entity, hit.cosine AS cosine ORDER BY hit.score DESC
+            """,
+            {"hits": hits, "query": query},
+        )
+        results = []
+        for row in records:
+            entity = self.graph_service._node_to_entity(row["entity"])
+            results.append(SearchResult(entity, row["cosine"] or 0.0, entity.file_path, self._create_snippet(entity)))
+        return results
+
     async def get_graph_visualization(
         self,
         project_id: str,
@@ -365,14 +329,12 @@ class QueryService:
             filters = GraphFilters()
 
         try:
-            if filters.view_mode == "symbol":
-                nodes, edges = await self._get_symbol_graph(project_id, filters)
-            else:
-                nodes, edges = await self._get_file_graph(project_id, filters)
+            nodes, edges, limited = await self._read_graph(project_id,filters)
 
             raw_node_count = len(nodes)
             raw_edge_count = len(edges)
             nodes, edges, truncated = self._apply_limits(nodes, edges, filters)
+            truncated |= limited
 
             edge_type_counts: Dict[str, int] = {}
             for edge in edges:
@@ -445,158 +407,74 @@ class QueryService:
             "relationships_in_graph": relationships_in_graph,
         }
 
-    async def _get_file_graph(
-        self,
-        project_id: str,
-        filters: GraphFilters,
-    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-        """Build a file-centric dependency graph."""
-        nodes_query = """
-        MATCH (n:File)
-        WHERE n.project_id = $project_id
-        RETURN properties(n) AS node, labels(n) AS labels
-        ORDER BY n.file_path, n.name
-        """
-        edges_query = """
-        MATCH (s:File {project_id: $project_id})-[r:IMPORTS]->(t)
-        WHERE (t:File AND t.project_id = $project_id)
-           OR ($include_external AND t:ExternalModule)
-        RETURN properties(s) AS source,
-               labels(s) AS source_labels,
-               type(r) AS rel_type,
-               properties(t) AS target,
-               labels(t) AS target_labels
-        ORDER BY source.id, target.id
-        """
-
-        node_records = await self.graph_service.neo4j.execute_with_retry(
-            nodes_query, {"project_id": project_id}
+    async def _read_graph(self,project_id,filters):
+        """Read bounded projections. Never transfer source bodies in the map."""
+        file_mode = filters.view_mode == "file"
+        params = dict(
+            project_id=project_id,
+            external=filters.include_external,
+            languages=filters.languages or [],
+            patterns=filters.file_patterns or [],
+            labels=[e.value.title() for e in filters.entity_types or []],
+            nodes=filters.max_nodes + 1,
+            edges=filters.max_edges + 1,
         )
-        edge_records = await self.graph_service.neo4j.execute_with_retry(
-            edges_query, {"project_id": project_id, "include_external": filters.include_external}
+        condition = """
+            n.project_id=$project_id
+            AND (size($labels)=0 OR any(l IN labels(n) WHERE l IN $labels))
+            AND (size($languages)=0 OR n.language IN $languages)
+            AND (size($patterns)=0 OR any(p IN $patterns WHERE n.file_path CONTAINS p))
+        """
+        label = ":File" if file_mode else ""
+        rel = ":IMPORTS" if file_mode else ""
+        target = "t:File AND " if file_mode else ""
+        query = f"""
+        MATCH (n{label}) WHERE {condition}
+        RETURN n {{.id,.name,.file_path,.start_line,.end_line,.language,.unresolved,.parse_error}} AS node, labels(n) AS labels
+        ORDER BY n.file_path, n.start_line, n.id LIMIT $nodes
+        """
+        # Limit the source set first, and only return endpoints in that set or external modules.
+        records = await self.graph_service.neo4j.execute_with_retry(query, params)
+        nodes = {
+            r["node"]["id"]: self._node_to_viz_format(r["node"], r["labels"])
+            for r in records
+        }
+        params["ids"] = list(nodes)
+        query = f"""
+        MATCH (n{label})-[r{rel}]->(t) WHERE n.project_id=$project_id AND n.id IN $ids
+        AND (({target}t.project_id=$project_id AND t.id IN $ids) OR ($external AND t:ExternalModule))
+        RETURN n.id AS source, t.id AS target, type(r) AS kind, t:ExternalModule AS external,
+               t.name AS name, r.metadata AS evidence
+        ORDER BY source,target,kind LIMIT $edges
+        """
+        rows = await self.graph_service.neo4j.execute_with_retry(query, params)
+        edges = []
+        connected = set()
+        for row in rows:
+            s, t, k = row["source"], row["target"], row["kind"]
+            if row["external"]:
+                nodes[t] = self._node_to_viz_format(
+                    dict(id=t, name=row["name"]), ["ExternalModule"]
+                )
+            connected.update((s, t))
+            evidence = json.loads(row["evidence"] or "{}")
+            edges.append(
+                dict(
+                    id=f"{s}-{t}-{k}",
+                    source=s,
+                    target=t,
+                    type=k,
+                    label=k,
+                    line=evidence.get("line"),
+                    resolution=evidence.get("resolution"),
+                )
+            )
+        truncated = len(nodes) > filters.max_nodes or len(edges) > filters.max_edges
+        return (
+            [n for i, n in nodes.items() if filters.include_isolated or i in connected],
+            edges,
+            truncated,
         )
-
-        nodes: Dict[str, Dict[str, Any]] = {}
-        edges: List[Dict[str, Any]] = []
-        connected_ids = set()
-
-        for record in node_records:
-            node = self._node_to_viz_format(record["node"], record["labels"])
-            nodes[node["id"]] = node
-
-        for record in edge_records:
-            source = self._node_to_viz_format(record["source"], record["source_labels"])
-            target = self._node_to_viz_format(record["target"], record["target_labels"])
-            if source["id"] not in nodes:
-                nodes[source["id"]] = source
-            if target["id"] not in nodes:
-                nodes[target["id"]] = target
-
-            connected_ids.add(source["id"])
-            connected_ids.add(target["id"])
-            edges.append(
-                {
-                    "id": f"{source['id']}-{target['id']}-{record['rel_type']}",
-                    "source": source["id"],
-                    "target": target["id"],
-                    "type": record["rel_type"],
-                    "label": record["rel_type"],
-                }
-            )
-
-        final_nodes = list(nodes.values())
-        if not filters.include_isolated:
-            final_nodes = [node for node in final_nodes if node["id"] in connected_ids]
-
-        final_nodes.sort(key=lambda n: (n.get("file_path", ""), n.get("label", ""), n.get("id", "")))
-        return final_nodes, edges
-
-    async def _get_symbol_graph(
-        self,
-        project_id: str,
-        filters: GraphFilters,
-    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-        """Build a symbol-level graph with optional external modules."""
-        node_conditions = ["n.project_id = $project_id"]
-        edge_target_condition = "(t.project_id = $project_id OR ($include_external AND t:ExternalModule))"
-        params: Dict[str, Any] = {"project_id": project_id, "include_external": filters.include_external}
-
-        if filters.entity_types:
-            label_map = {
-                EntityType.FILE: "File",
-                EntityType.FUNCTION: "Function",
-                EntityType.CLASS: "Class",
-                EntityType.VARIABLE: "Variable",
-                EntityType.IMPORT: "Import",
-            }
-            labels = [label_map[entity_type] for entity_type in filters.entity_types if entity_type in label_map]
-            if labels:
-                node_conditions.append("ANY(label IN labels(n) WHERE label IN $entity_labels)")
-                params["entity_labels"] = labels
-
-        if filters.languages:
-            node_conditions.append("n.language IN $languages")
-            params["languages"] = filters.languages
-
-        if filters.file_patterns:
-            node_conditions.append("ANY(pattern IN $file_patterns WHERE n.file_path CONTAINS pattern)")
-            params["file_patterns"] = filters.file_patterns
-
-        nodes_query = f"""
-        MATCH (n)
-        WHERE {' AND '.join(node_conditions)}
-        RETURN properties(n) AS node, labels(n) AS labels
-        ORDER BY n.file_path, n.name
-        """
-
-        edges_query = f"""
-        MATCH (s)-[r]->(t)
-        WHERE s.project_id = $project_id AND {edge_target_condition}
-        RETURN properties(s) AS source,
-               labels(s) AS source_labels,
-               type(r) AS rel_type,
-               properties(t) AS target,
-               labels(t) AS target_labels
-        ORDER BY source.id, target.id, rel_type
-        """
-
-        node_records = await self.graph_service.neo4j.execute_with_retry(nodes_query, params)
-        edge_records = await self.graph_service.neo4j.execute_with_retry(edges_query, params)
-
-        nodes: Dict[str, Dict[str, Any]] = {}
-        edges: List[Dict[str, Any]] = []
-        connected_ids = set()
-
-        for record in node_records:
-            node = self._node_to_viz_format(record["node"], record["labels"])
-            nodes[node["id"]] = node
-
-        for record in edge_records:
-            source = self._node_to_viz_format(record["source"], record["source_labels"])
-            target = self._node_to_viz_format(record["target"], record["target_labels"])
-            if source["id"] not in nodes:
-                nodes[source["id"]] = source
-            if target["id"] not in nodes:
-                nodes[target["id"]] = target
-
-            connected_ids.add(source["id"])
-            connected_ids.add(target["id"])
-            edges.append(
-                {
-                    "id": f"{source['id']}-{target['id']}-{record['rel_type']}",
-                    "source": source["id"],
-                    "target": target["id"],
-                    "type": record["rel_type"],
-                    "label": record["rel_type"],
-                }
-            )
-
-        final_nodes = list(nodes.values())
-        if not filters.include_isolated:
-            final_nodes = [node for node in final_nodes if node["id"] in connected_ids]
-
-        final_nodes.sort(key=lambda n: (n.get("type", ""), n.get("label", ""), n.get("id", "")))
-        return final_nodes, edges
 
     def _apply_limits(
         self,
@@ -606,7 +484,7 @@ class QueryService:
     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], bool]:
         """Apply deterministic node/edge limits and return truncation state."""
         truncated = False
-        ordered_nodes = sorted(nodes, key=lambda n: (n.get("type", ""), n.get("label", ""), n.get("id", "")))
+        ordered_nodes = sorted(nodes, key=lambda n: (n.get("type")=="EXTERNAL_MODULE", n.get("type", ""), n.get("label", ""), n.get("id", "")))
         ordered_edges = sorted(edges, key=lambda e: (e["source"], e["target"], e["type"]))
 
         if len(ordered_nodes) > filters.max_nodes:
@@ -646,8 +524,10 @@ class QueryService:
             "start_line": node.get("start_line"),
             "end_line": node.get("end_line"),
             "language": node.get("language"),
+            "unresolved": node.get("unresolved") or [],
+            "parse_error": bool(node.get("parse_error")),
         }
-    
+
     async def _get_entity_by_id(
         self,
         entity_id: str,
@@ -664,26 +544,26 @@ class QueryService:
         """
         try:
             query = """
-            MATCH (e {id: $entity_id, project_id: $project_id})
-            RETURN e
+            MATCH (e:CodeNode {id: $entity_id, project_id: $project_id})
+            RETURN e {.*, labels:labels(e)} AS e
             """
-            
+
             result = await self.graph_service.neo4j.execute_with_retry(
                 query, 
                 {"entity_id": entity_id, "project_id": project_id}
             )
-            
+
             if result and len(result) > 0:
                 node = result[0]['e']
                 entity = self.graph_service._node_to_entity(node)
                 return entity
-            
+
             return None
-                
+
         except Exception as e:
             logger.error(f"Failed to get entity by ID: {e}")
             return None
-    
+
     def _create_snippet(self, entity: CodeEntity, max_length: int = 200) -> str:
         """Create a code snippet from entity.
         
@@ -700,11 +580,11 @@ class QueryService:
             snippet = entity.body
         else:
             snippet = f"{entity.entity_type.value}: {entity.name}"
-        
+
         # Truncate if too long
         if len(snippet) > max_length:
             snippet = snippet[:max_length] + "..."
-        
+
         return snippet
 
 

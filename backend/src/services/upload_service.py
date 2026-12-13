@@ -2,7 +2,6 @@
 
 import asyncio
 import uuid
-import json
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 import logging
@@ -11,11 +10,14 @@ import threading
 import shutil
 import subprocess
 import tempfile
+import zipfile
 
 from ..models.base import UploadSession, Project, ParseResult
 from ..config.settings import settings
 from ..utils.errors import InvalidRequestError, FileSizeExceededError
 from .code_parser import LanguageDetector
+from . import source_preview
+from .code_index import digest
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +42,8 @@ class UploadService:
 
     def _has_active_celery_workers(self) -> bool:
         """Return True when at least one Celery worker is reachable."""
+        if settings.upload_local_only:
+            return False
         try:
             from ..celery_app import celery_app
 
@@ -57,6 +61,7 @@ class UploadService:
         project_name: str,
         files: List[tuple],
         user_id: str,
+        search_secret: str = "",
     ) -> None:
         """Fallback processing path when Celery workers are unavailable."""
 
@@ -70,6 +75,7 @@ class UploadService:
                         project_id=project_id,
                         project_name=project_name,
                         files=files,
+                        search_secret=search_secret,
                         user_id=user_id,
                     )
                 )
@@ -98,7 +104,7 @@ class UploadService:
 
     def _is_supported_source_file(self, file_path: str) -> bool:
         """Return True when file extension is supported by parser service."""
-        return LanguageDetector.is_supported(file_path or "")
+        return LanguageDetector.is_supported(file_path or "") or Path(file_path).name in {"tsconfig.json","jsconfig.json"}
 
     def _dispatch_processing_task(
         self,
@@ -107,6 +113,7 @@ class UploadService:
         project_name: str,
         file_data: List[tuple],
         user_id: str,
+        search_secret: str = "",
     ) -> None:
         """Dispatch processing through Celery, with local fallback."""
         from ..tasks.upload_tasks import process_project_upload
@@ -120,6 +127,7 @@ class UploadService:
                     project_id=project_id,
                     project_name=project_name,
                     files=file_data,
+                    search_secret=search_secret,
                     user_id=user_id
                 )
                 logger.info(f"Celery task queued with ID: {task.id}")
@@ -137,6 +145,7 @@ class UploadService:
                 project_id=project_id,
                 project_name=project_name,
                 files=file_data,
+                search_secret=search_secret,
                 user_id=user_id,
             )
 
@@ -181,7 +190,7 @@ class UploadService:
         collected: List[tuple] = []
 
         for path in repo_dir.rglob("*"):
-            if not path.is_file():
+            if path.is_symlink() or not path.is_file():
                 continue
 
             rel_parts = set(path.relative_to(repo_dir).parts)
@@ -224,6 +233,7 @@ class UploadService:
         github_url: str,
         user_id: str,
         branch: str,
+        preview_token: str = "",
     ) -> None:
         """Clone GitHub repo in background and dispatch regular processing."""
 
@@ -263,11 +273,13 @@ class UploadService:
                     progress=0.1,
                     total_files=len(file_data),
                 )
+                source_preview.save(SESSION_STORAGE_DIR, project_id, preview_token, file_data)
                 self._dispatch_processing_task(
                     session_id=session_id,
                     project_id=project_id,
                     project_name=project_name,
                     file_data=file_data,
+                    search_secret=digest(preview_token) if preview_token else "",
                     user_id=user_id,
                 )
             except Exception as e:
@@ -294,14 +306,14 @@ class UploadService:
     def _save_session(self, session: UploadSession) -> None:
         """Save session to file."""
         session_file = self._get_session_file(session.session_id)
-        session_dict = session.dict()
-        # Convert datetime to ISO format
-        session_dict['created_at'] = session.created_at.isoformat()
-        session_dict['updated_at'] = session.updated_at.isoformat()
-        
-        with open(session_file, 'w') as f:
-            json.dump(session_dict, f)
-    
+        # Publish complete snapshots so polling never sees a truncated file.
+        stage = session_file.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        try:
+            stage.write_text(session.model_dump_json(), encoding="utf-8")
+            stage.replace(session_file)
+        finally:
+            stage.unlink(missing_ok=True)
+
     def _load_session(self, session_id: str) -> Optional[UploadSession]:
         """Load session from file."""
         session_file = self._get_session_file(session_id)
@@ -309,23 +321,64 @@ class UploadService:
             return None
         
         try:
-            with open(session_file, 'r') as f:
-                session_dict = json.load(f)
-            
-            # Convert ISO format back to datetime
-            session_dict['created_at'] = datetime.fromisoformat(session_dict['created_at'])
-            session_dict['updated_at'] = datetime.fromisoformat(session_dict['updated_at'])
-            
-            return UploadSession(**session_dict)
+            return UploadSession.model_validate_json(session_file.read_bytes())
         except Exception as e:
             logger.error(f"Failed to load session {session_id}: {e}")
             return None
     
+    def _source_entries(self, files):
+        """Read individual files and ZIP entries in memory, preserving relative paths."""
+        limit = settings.max_file_size_mb * 1024 * 1024
+        remaining = limit
+        seen = set()
+        entries = []
+
+        def add(filename, stream):
+            nonlocal remaining
+            name = filename.replace("\\", "/")
+            if name.startswith("/") or ".." in name.split("/"):
+                raise InvalidRequestError("Invalid relative path")
+            name = Path(name).as_posix()
+            if self._should_ignore_upload_path(name) or not self._is_supported_source_file(name):
+                return
+            if name in seen:
+                raise InvalidRequestError(f"Duplicate source path: {name}")
+            seen.add(name)
+            if len(seen) > settings.max_files_per_project:
+                raise FileSizeExceededError("Too many source files")
+            data = stream.read(remaining + 1)
+            remaining -= len(data)
+            if remaining < 0:
+                raise FileSizeExceededError("Unpacked project exceeds upload size limit")
+            entries.append((name, data.decode("utf8", errors="replace")))
+
+        for item in files:
+            name = item.filename or ""
+            if not name.lower().endswith(".zip"):
+                add(name, item.file)
+                item.file.seek(0)
+                continue
+            try:
+                with zipfile.ZipFile(item.file) as archive:
+                    for info in archive.infolist():
+                        if info.is_dir() or self._should_ignore_upload_path(info.filename):
+                            continue
+                        if not self._is_supported_source_file(info.filename):
+                            continue
+                        with archive.open(info) as stream:
+                            add(info.filename, stream)
+            except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError) as exc:
+                raise InvalidRequestError("Unreadable or encrypted ZIP archive") from exc
+        if not any(LanguageDetector.is_supported(name) for name,_ in entries):
+            raise InvalidRequestError("No supported source files found")
+        return entries
+
     def upload_project(
         self,
         project_name: str,
         files: List[tuple],  # List of (filename, content) tuples
-        user_id: str
+        user_id: str,
+        preview_token: str = "",
     ) -> UploadSession:
         """Initiate project upload and parsing.
         
@@ -344,28 +397,7 @@ class UploadService:
         if not project_name or not project_name.strip():
             raise InvalidRequestError("Project name cannot be empty")
         
-        eligible_files = []
-        ignored_files = 0
-        unsupported_files = 0
-        for file in files:
-            filename = getattr(file, "filename", "")
-            if self._should_ignore_upload_path(filename):
-                ignored_files += 1
-                continue
-            if not self._is_supported_source_file(filename):
-                unsupported_files += 1
-                continue
-            eligible_files.append(file)
-
-        if len(eligible_files) > settings.max_files_per_project:
-            raise FileSizeExceededError(
-                f"Project exceeds maximum file limit of {settings.max_files_per_project}"
-            )
-        if len(eligible_files) == 0:
-            raise InvalidRequestError(
-                "No supported source files found after excluding .git/build folders"
-            )
-        
+        file_data = self._source_entries(files)
         # Create project and session
         project_id = f"proj_{uuid.uuid4().hex[:12]}"
         session_id = f"session_{uuid.uuid4().hex[:12]}"
@@ -376,37 +408,23 @@ class UploadService:
             status="pending",
             progress=0.0,
             files_processed=0,
-            total_files=len(eligible_files),
+            total_files=len(file_data),
             entities_extracted=0,
             errors=[],
             created_at=datetime.utcnow(),
             updated_at=datetime.utcnow()
         )
         
+        if any(f.filename.lower().endswith(".zip") for f in files):
+            source_preview.save(SESSION_STORAGE_DIR, project_id, preview_token, file_data)
         self._save_session(session)
-        
-        logger.info(
-            f"Created upload session {session_id} for project {project_name} "
-            f"with {len(eligible_files)} files "
-            f"(ignored paths: {ignored_files}, unsupported: {unsupported_files})"
-        )
-        
-        # Convert UploadFile objects to (filename, content) tuples
-        file_data = []
-        for file in eligible_files:
-            # Read file content
-            content = file.file.read()
-            if isinstance(content, bytes):
-                content = content.decode('utf-8', errors='ignore')
-            file_data.append((file.filename, content))
-            # Reset file pointer
-            file.file.seek(0)
 
         self._dispatch_processing_task(
             session_id=session_id,
             project_id=project_id,
             project_name=project_name,
             file_data=file_data,
+            search_secret=digest(preview_token) if preview_token else "",
             user_id=user_id,
         )
         
@@ -417,7 +435,8 @@ class UploadService:
         project_name: str,
         github_url: str,
         user_id: str,
-        branch: str = "main"
+        branch: str = "main",
+        preview_token: str = "",
     ) -> UploadSession:
         """Upload project from GitHub repository.
         
@@ -472,6 +491,7 @@ class UploadService:
             github_url=github_url,
             user_id=user_id,
             branch=branch,
+            preview_token=preview_token,
         )
         
         return session

@@ -1,492 +1,801 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
-import DependencyGraph, { GraphNode, GraphEdge } from './DependencyGraph';
-import { useStore } from '../../store/useStore';
+import { useProjectSource } from '../upload/useProjectSource';
+import { useState, useMemo, useEffect } from 'react';
 import { graphragAPI } from '../../services';
-import Badge from '../../ui/Badge';
-import Button from '../../ui/Button';
+import { useStore } from '../../store/useStore';
+import type { ProjectFile } from '../../utils/projectAnalyzer';
+import DependencyGraph from './DependencyGraph';
+import { tint, Data, NodeInfo, Mode, Scene, Options, PAGE } from './model';
+import { CodeSearch, Related } from './CodeSearch';
+import { useIndex } from './useIndex';
+import type { SearchSource } from './model';
+import './explorer.css';
 
-const SAMPLE_NODES: GraphNode[] = [
-    { id: 'main', label: 'main.py', type: 'file', x: 0, y: 0, dependencies: ['utils', 'api', 'models'], dependents: [], metadata: { lines: 156, language: 'python' } },
-    { id: 'utils', label: 'utils.py', type: 'file', x: 0, y: 0, dependencies: [], dependents: ['main', 'api'], metadata: { lines: 89, language: 'python' } },
-    { id: 'api', label: 'api.py', type: 'file', x: 0, y: 0, dependencies: ['utils', 'models'], dependents: ['main'], metadata: { lines: 234, language: 'python' } },
-    { id: 'models', label: 'models.py', type: 'file', x: 0, y: 0, dependencies: [], dependents: ['main', 'api'], metadata: { lines: 178, language: 'python' } },
-    { id: 'config', label: 'config.py', type: 'file', x: 0, y: 0, dependencies: [], dependents: ['main', 'api', 'utils'], metadata: { lines: 45, language: 'python' } },
+const initial: Options = {
+    mode: 'Files',
+    external: false,
+    isolated: true,
+    depth: 1,
+    direction: 'Both',
+    focus: '',
+    to: '',
+    grid: false,
+    page: 0,
+};
+const modes: Mode[] = [
+    'Folders',
+    'Clusters',
+    'Files',
+    'Symbols',
+    'Calls',
+    'Cycles',
 ];
-
-const SAMPLE_EDGES: GraphEdge[] = [
-    { source: 'main', target: 'utils', type: 'imports' },
-    { source: 'main', target: 'api', type: 'imports' },
-    { source: 'main', target: 'models', type: 'imports' },
-    { source: 'api', target: 'utils', type: 'imports' },
-    { source: 'api', target: 'models', type: 'imports' },
-    { source: 'main', target: 'config', type: 'imports' },
-    { source: 'api', target: 'config', type: 'imports' },
-];
-
-interface GraphPanelProps {
-    projectName?: string;
+function flatten(files: ProjectFile[]): ProjectFile[] {
+    return files.flatMap((f) =>
+        f.type === 'file' ? [f] : flatten(f.children || []),
+    );
 }
+export default function GraphPanel({
+    navigate,
+}: {
+    navigate: (tab: 'chat' | 'upload', line?: number) => void;
+}) {
+    const {
+        projectContext: project,
+        projectFiles,
 
-type GraphStats = {
-    total_nodes: number;
-    total_edges: number;
-    files: number;
-    functions: number;
-    classes: number;
-    imports: number;
-    external_nodes: number;
-    truncated: boolean;
-    edge_types?: Record<string, number>;
-};
-
-type GraphCoverage = {
-    entities_in_project: number;
-    entities_in_graph: number;
-    relationships_in_project: number;
-    relationships_in_graph: number;
-};
-
-type ApiNode = {
-    id: string;
-    label: string;
-    type: string;
-    file_path?: string;
-};
-
-type ApiEdge = {
-    source: string;
-    target: string;
-    type: string;
-};
-
-const normalizeType = (type: string): string => type.toUpperCase();
-
-const isFileNode = (node: ApiNode): boolean => normalizeType(node.type) === 'FILE';
-
-const isExternalNode = (node: ApiNode): boolean => (
-    normalizeType(node.type) === 'EXTERNAL_MODULE' || node.id.startsWith('external:')
-);
-
-function projectGraphView(
-    nodes: ApiNode[],
-    edges: ApiEdge[],
-    viewMode: 'file' | 'symbol',
-    includeExternal: boolean,
-    includeIsolated: boolean
-): { nodes: ApiNode[]; edges: ApiEdge[] } {
-    const nodeById = new Map(nodes.map(node => [node.id, node]));
-    const upperEdges = edges.map(edge => ({ ...edge, type: normalizeType(edge.type) }));
-
-    if (viewMode === 'file') {
-        let projectedEdges = upperEdges.filter(edge => {
-            if (edge.type !== 'IMPORTS') return false;
-            const source = nodeById.get(edge.source);
-            const target = nodeById.get(edge.target);
-            if (!source || !target || !isFileNode(source)) return false;
-            if (isFileNode(target)) return true;
-            return includeExternal && isExternalNode(target);
-        });
-
-        const connectedIds = new Set<string>();
-        projectedEdges.forEach(edge => {
-            connectedIds.add(edge.source);
-            connectedIds.add(edge.target);
-        });
-
-        let projectedNodes = nodes.filter(node => {
-            if (isFileNode(node)) return true;
-            return includeExternal && isExternalNode(node);
-        });
-
-        if (!includeIsolated) {
-            projectedNodes = projectedNodes.filter(node => connectedIds.has(node.id));
-        }
-
-        const keepIds = new Set(projectedNodes.map(node => node.id));
-        projectedEdges = projectedEdges.filter(edge => keepIds.has(edge.source) && keepIds.has(edge.target));
-
-        return { nodes: projectedNodes, edges: projectedEdges };
-    }
-
-    let projectedNodes = includeExternal ? nodes : nodes.filter(node => !isExternalNode(node));
-    const keepIds = new Set(projectedNodes.map(node => node.id));
-    let projectedEdges = upperEdges.filter(edge => keepIds.has(edge.source) && keepIds.has(edge.target));
-
-    if (!includeIsolated) {
-        const connectedIds = new Set<string>();
-        projectedEdges.forEach(edge => {
-            connectedIds.add(edge.source);
-            connectedIds.add(edge.target);
-        });
-        projectedNodes = projectedNodes.filter(node => connectedIds.has(node.id));
-        const connectedKeepIds = new Set(projectedNodes.map(node => node.id));
-        projectedEdges = projectedEdges.filter(
-            edge => connectedKeepIds.has(edge.source) && connectedKeepIds.has(edge.target)
+        addChatContextSnippet,
+    } = useStore();
+    const { notice, openSource } = useProjectSource();
+    const files = useMemo(() => flatten(projectFiles), [projectFiles]);
+    const [symbol, setSymbol] = useState(false),
+        [refresh, reload] = useState(0);
+    const [data, load] = useState<Data>(),
+        [error, fail] = useState('');
+    const id = project?.id;
+    useEffect(() => {
+        if (!id) return;
+        let active = true;
+        load(undefined);
+        fail('');
+        graphragAPI
+            .getGraphVisualization({
+                project_id: id,
+                view_mode: symbol ? 'symbol' : 'file',
+                include_external: true,
+                include_isolated: true,
+                max_nodes: 20000,
+                max_edges: 60000,
+            })
+            .then((result) => {
+                if (active) load(result);
+            })
+            .catch(() => {
+                if (active)
+                    fail(
+                        'The project graph could not be loaded. Check the indexing service and try again.',
+                    );
+            });
+        return () => {
+            active = false;
+        };
+    }, [id, symbol, refresh]);
+    function local(n: NodeInfo) {
+        const path = n.file_path?.split('\\').join('/');
+        return (
+            files.find((f) => f.path === path) ||
+            files.find((f) => f.path === project?.name + '/' + path)
         );
     }
-
-    return { nodes: projectedNodes, edges: projectedEdges };
-}
-
-function buildGraphStats(nodes: ApiNode[], edges: ApiEdge[]): GraphStats {
-    const edgeTypes: Record<string, number> = {};
-    edges.forEach(edge => {
-        const type = normalizeType(edge.type);
-        edgeTypes[type] = (edgeTypes[type] || 0) + 1;
-    });
-
-    return {
-        total_nodes: nodes.length,
-        total_edges: edges.length,
-        files: nodes.filter(node => normalizeType(node.type) === 'FILE').length,
-        functions: nodes.filter(node => normalizeType(node.type) === 'FUNCTION').length,
-        classes: nodes.filter(node => normalizeType(node.type) === 'CLASS').length,
-        imports: nodes.filter(node => normalizeType(node.type) === 'IMPORT').length,
-        external_nodes: nodes.filter(node => isExternalNode(node)).length,
-        truncated: false,
-        edge_types: edgeTypes,
-    };
-}
-
-function GraphPanel({ projectName }: GraphPanelProps) {
-    const { projectContext } = useStore();
-    const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
-    const [impactedNodes, setImpactedNodes] = useState<string[]>([]);
-    const [realNodes, setRealNodes] = useState<GraphNode[]>([]);
-    const [realEdges, setRealEdges] = useState<GraphEdge[]>([]);
-    const [loading, setLoading] = useState(false);
-    const [viewMode, setViewMode] = useState<'file' | 'symbol'>('file');
-    const [includeExternal, setIncludeExternal] = useState(true);
-    const [includeIsolated, setIncludeIsolated] = useState(true);
-    const [stats, setStats] = useState<GraphStats | null>(null);
-    const [coverage, setCoverage] = useState<GraphCoverage | null>(null);
-    const selectedNodeIdRef = useRef<string | null>(null);
-
-    const calculateImpactForNodes = useCallback((node: GraphNode, graphNodes: GraphNode[]) => {
-        const impacted = new Set<string>();
-        const queue = [node.id];
-
-        while (queue.length > 0) {
-            const currentId = queue.shift()!;
-            const currentNode = graphNodes.find(n => n.id === currentId);
-            if (!currentNode) continue;
-
-            currentNode.dependents.forEach(depId => {
-                if (!impacted.has(depId)) {
-                    impacted.add(depId);
-                    queue.push(depId);
-                }
+    async function open(n: NodeInfo, ask = false) {
+        const f = local(n);
+        if (!f) return;
+        const source = await openSource(f);
+        if (!source) return;
+        const { doc, content } = source;
+        if (doc && ask) {
+            const start = n.start_line || 1;
+            const lines = content
+                .split('\n')
+                .slice(
+                    start - 1,
+                    Math.min(n.end_line || start + 59, start + 59),
+                );
+            addChatContextSnippet({
+                documentId: doc,
+                documentName: f.name,
+                languageMode: f.language || 'text',
+                text: lines.join('\n').slice(0, 6000),
+                startLine: start,
+                endLine: start + lines.length - 1,
             });
         }
-
-        return Array.from(impacted);
-    }, []);
-
-    const fetchGraphData = useCallback(async () => {
-        if (!projectContext?.id) return;
-
-        setLoading(true);
-        try {
-            const response = await graphragAPI.getGraphVisualization({
-                project_id: projectContext.id,
-                view_mode: viewMode,
-                include_external: includeExternal,
-                include_isolated: includeIsolated,
-                max_nodes: 1200,
-                max_edges: 3500,
-            });
-            const responseNodes: ApiNode[] = response.nodes.map(node => ({
-                id: node.id,
-                label: node.label,
-                type: node.type,
-                file_path: node.file_path,
-            }));
-            const responseEdges: ApiEdge[] = response.edges.map(edge => ({
-                source: edge.source,
-                target: edge.target,
-                type: edge.type,
-            }));
-            const projected = projectGraphView(
-                responseNodes,
-                responseEdges,
-                viewMode,
-                includeExternal,
-                includeIsolated
-            );
-
-            const toNodeType = (type: string): GraphNode['type'] => {
-                const normalized = normalizeType(type).toLowerCase();
-                if (normalized === 'file') return 'file';
-                if (normalized === 'function') return 'function';
-                if (normalized === 'class') return 'class';
-                if (normalized === 'variable') return 'variable';
-                return 'import';
-            };
-
-            const toEdgeType = (type: string): GraphEdge['type'] => {
-                const normalized = normalizeType(type).toLowerCase();
-                if (normalized === 'calls') return 'calls';
-                if (normalized === 'extends') return 'extends';
-                if (normalized === 'uses') return 'uses';
-                return 'imports';
-            };
-
-            const nodes: GraphNode[] = projected.nodes.map(node => ({
-                id: node.id,
-                label: node.label,
-                type: toNodeType(node.type),
-                x: 0,
-                y: 0,
-                dependencies: [],
-                dependents: [],
-                metadata: {
-                    language: node.file_path ? node.file_path.split('.').pop() : undefined,
-                },
-            }));
-
-            const edges: GraphEdge[] = projected.edges.map(edge => ({
-                source: edge.source,
-                target: edge.target,
-                type: toEdgeType(edge.type),
-            }));
-
-            edges.forEach(edge => {
-                const sourceNode = nodes.find(n => n.id === edge.source);
-                const targetNode = nodes.find(n => n.id === edge.target);
-                if (sourceNode && targetNode) {
-                    if (!sourceNode.dependencies.includes(edge.target)) sourceNode.dependencies.push(edge.target);
-                    if (!targetNode.dependents.includes(edge.source)) targetNode.dependents.push(edge.source);
-                }
-            });
-
-            setRealNodes(nodes);
-            setRealEdges(edges);
-
-            const previousSelectedId = selectedNodeIdRef.current;
-            const nextSelectedNode = previousSelectedId
-                ? nodes.find(node => node.id === previousSelectedId) || nodes[0] || null
-                : nodes[0] || null;
-            setSelectedNode(nextSelectedNode);
-            selectedNodeIdRef.current = nextSelectedNode?.id || null;
-            setImpactedNodes(nextSelectedNode ? calculateImpactForNodes(nextSelectedNode, nodes) : []);
-
-            const calculatedStats = buildGraphStats(projected.nodes, projected.edges);
-            const serverTruncated = Boolean(response.stats?.truncated);
-            setStats({ ...calculatedStats, truncated: serverTruncated });
-            setCoverage(response.coverage || null);
-        } catch (error) {
-            console.error('Failed to fetch graph data:', error);
-        } finally {
-            setLoading(false);
-        }
-    }, [projectContext?.id, viewMode, includeExternal, includeIsolated]);
-
-    useEffect(() => {
-        fetchGraphData();
-    }, [fetchGraphData]);
-
-    const hasRealData = realNodes.length > 0;
-    const nodes = hasRealData ? realNodes : SAMPLE_NODES;
-    const edges = hasRealData ? realEdges : SAMPLE_EDGES;
-
-    const calculateImpact = useCallback((node: GraphNode) => {
-        setImpactedNodes(calculateImpactForNodes(node, nodes));
-    }, [calculateImpactForNodes, nodes]);
-
-    const handleNodeClick = useCallback((node: GraphNode) => {
-        setSelectedNode(node);
-        selectedNodeIdRef.current = node.id;
-        calculateImpact(node);
-    }, [calculateImpact]);
-
-    const handleClearSelection = useCallback(() => {
-        setSelectedNode(null);
-        selectedNodeIdRef.current = null;
-        setImpactedNodes([]);
-    }, []);
-
-    return (
-        <div className="h-full min-h-0 flex flex-col">
-            <div className="p-4 border-b border-[color:var(--color-border)] space-y-3">
-                <div className="flex items-center justify-between">
-                    <div>
-                        <h3 className="font-display font-semibold">Dependency Graph</h3>
-                        <p className="text-sm text-[color:var(--color-text-muted)]">
-                            {projectContext?.name || projectName || 'Sample Project'} - {nodes.length} nodes - {edges.length} connections
-                        </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        {selectedNode && (
-                            <Button variant="ghost" size="sm" onClick={handleClearSelection}>
-                                Clear Selection
-                            </Button>
-                        )}
-                        <Button variant="ghost" size="sm" onClick={fetchGraphData}>
-                            Refresh Graph
-                        </Button>
-                        <Badge variant={hasRealData ? 'accent' : 'secondary'}>
-                            {hasRealData ? 'Real Project Data' : 'Sample Data'}
-                        </Badge>
-                    </div>
-                </div>
-
-                <div className="flex flex-wrap gap-3 items-center text-sm">
-                    <div className="flex items-center gap-2">
-                        <span className="text-[color:var(--color-text-muted)]">Mode</span>
-                        <Button
-                            variant={viewMode === 'file' ? 'primary' : 'ghost'}
-                            size="sm"
-                            onClick={() => setViewMode('file')}
-                        >
-                            File
-                        </Button>
-                        <Button
-                            variant={viewMode === 'symbol' ? 'primary' : 'ghost'}
-                            size="sm"
-                            onClick={() => setViewMode('symbol')}
-                        >
-                            Symbol
-                        </Button>
-                    </div>
-
-                    <label className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            checked={includeExternal}
-                            onChange={(e) => setIncludeExternal(e.target.checked)}
-                        />
-                        Include external modules
-                    </label>
-                    <label className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            checked={includeIsolated}
-                            onChange={(e) => setIncludeIsolated(e.target.checked)}
-                        />
-                        Include isolated nodes
-                    </label>
-                </div>
-
-                {(stats || coverage) && (
-                    <div className="flex flex-wrap gap-2 text-xs">
-                        {coverage && (
-                            <Badge variant="secondary">
-                                Coverage: {coverage.entities_in_graph}/{coverage.entities_in_project} entities, {coverage.relationships_in_graph}/{coverage.relationships_in_project} relationships
-                            </Badge>
-                        )}
-                        {stats && (
-                            <>
-                                <Badge variant="secondary">Files: {stats.files}</Badge>
-                                <Badge variant="secondary">Functions: {stats.functions}</Badge>
-                                <Badge variant="secondary">Classes: {stats.classes}</Badge>
-                                <Badge variant="secondary">External: {stats.external_nodes}</Badge>
-                            </>
-                        )}
-                    </div>
-                )}
-
-                {stats?.truncated && (
-                    <div className="text-xs px-3 py-2 rounded-lg bg-warning/10 border border-warning/30 text-warning">
-                        Graph truncated by limits. Use filters/mode to explore more of the project.
-                    </div>
-                )}
+        navigate('chat', n.start_line);
+    }
+    if (!project)
+        return (
+            <div className="cx cx-empty">
+                <h2>Explore a codebase</h2>
+                <p>
+                    Upload a folder, ZIP or GitHub repository to trace imports
+                    and calls.
+                </p>
+                <button onClick={() => navigate('upload')}>
+                    Upload project →
+                </button>
             </div>
+        );
+    return (
+        <Explorer
+            key={id}
+            source={
+                id
+                    ? {
+                          project: id,
+                          token: sessionStorage.getItem('preview:' + id) || '',
+                      }
+                    : undefined
+            }
+            notice={notice}
+            name={project.name}
+            data={data}
+            error={error}
+            requestSymbols={setSymbol}
+            refresh={() => reload((v) => v + 1)}
+            open={open}
+            available={(n) => !!local(n)}
+            chat
+        />
+    );
+}
 
-            <div className="flex-1 min-h-0 flex">
-                <div className="flex-1 min-h-0 p-4">
-                    {loading ? (
-                        <div className="w-full h-full flex items-center justify-center">
-                            <div className="text-center">
-                                <svg className="w-12 h-12 mx-auto text-primary-500 animate-spin" fill="none" viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                                </svg>
-                                <p className="mt-4 text-[color:var(--color-text-muted)]">Loading graph...</p>
-                            </div>
+type Props = {
+    source?: SearchSource;
+    notice?: string;
+    name: string;
+    data?: Data;
+    error?: string;
+    requestSymbols?: (symbol: boolean) => void;
+    refresh?: () => void;
+    close?: () => void;
+    open: (node: NodeInfo, chat?: boolean) => void;
+    available?: (node: NodeInfo) => boolean;
+    chat?: boolean;
+};
+export function Explorer({
+    source,
+    notice,
+    name,
+    data,
+    error,
+    requestSymbols,
+    refresh,
+    close,
+    open,
+    available,
+    chat,
+}: Props) {
+    const discovery = source || data?.search;
+    const { status, retry } = useIndex(discovery?.project, discovery?.token);
+    const [discover, expand] = useState(false);
+    const [opt, set] = useState(initial),
+        [selected, select] = useState(''),
+        [query, search] = useState('');
+    const [result, show] = useState<{ scene?: Scene; error?: string }>({}),
+        [busy, working] = useState(false);
+    const [auto, manual] = useState(true);
+    const [target, setTarget] = useState(false);
+    const [history, save] = useState<Options[]>([]);
+    const [compact, resize] = useState(window.innerWidth < 760);
+    useEffect(() => {
+        const media = window.matchMedia('(max-width:760px)');
+        function update() {
+            resize(media.matches);
+        }
+        media.addEventListener('change', update);
+        return () => media.removeEventListener('change', update);
+    }, []);
+    const mode =
+        auto && data && data.nodes.filter((n) => n.type === 'FILE').length > 24
+            ? 'Folders'
+            : opt.mode;
+    const scene = result.scene;
+    useEffect(() => {
+        show({});
+        if (!data) return;
+        working(true);
+        const worker = new Worker(
+            new URL('./layout.worker.ts', import.meta.url),
+            { type: 'module' },
+        );
+        worker.onmessage = (event) => {
+            show(event.data);
+            working(false);
+        };
+        worker.onerror = () => {
+            show({ error: 'Layout unavailable. Reload the graph.' });
+            working(false);
+        };
+        worker.postMessage({
+            source: data,
+            options: { ...opt, mode, compact },
+        });
+        return () => worker.terminate();
+    }, [data, opt, mode, compact]);
+    const raw = useMemo(
+        () => new Map(data?.nodes.map((n) => [n.id, n])),
+        [data],
+    );
+    const scope = useMemo(
+        () => new Map(scene?.scope.nodes.map((n) => [n.id, n])),
+        [scene],
+    );
+    const item = scope.get(selected);
+    const issues = useMemo(
+        () =>
+            data?.nodes.filter((n) => n.parse_error || n.unresolved?.length) ||
+            [],
+        [data],
+    );
+    function go(change: Partial<Options>, remember = true) {
+        if (remember) save((h) => [...h.slice(-15), { ...opt, mode }]);
+        manual(false);
+        expand(false);
+        const next = { ...opt, mode, page: 0, ...change };
+        if (
+            change.similar === undefined &&
+            (change.focus !== undefined ||
+                change.mode ||
+                change.to ||
+                change.direction ||
+                change.isolated !== undefined)
+        )
+            next.similar = undefined;
+        if (change.mode && !change.group) next.group = undefined;
+        set(next);
+        requestSymbols?.(next.mode === 'Symbols' || next.mode === 'Calls');
+        select(next.focus);
+        search('');
+        setTarget(false);
+    }
+    function focus(id: string) {
+        if (target) {
+            go({ to: id });
+            return;
+        }
+        go({ focus: id, to: '', depth: 1, direction: 'Both' });
+    }
+    function choose(id: string) {
+        if (target) {
+            focus(id);
+            return;
+        }
+        select(id === selected ? '' : id);
+    }
+    function entry(n: NodeInfo, run: () => void, extra?: string) {
+        return (
+            <button className="cx-entry" key={n.id + extra} onClick={run}>
+                <i style={{ background: tint(n) }} />
+                <span>
+                    {n.label}
+                    <small>
+                        {n.file_path}
+                        {n.start_line ? ' · L' + n.start_line : ''}
+                    </small>
+                </span>
+                {extra && <small>{extra}</small>}
+            </button>
+        );
+    }
+    const matches = useMemo(
+        () =>
+            scene?.scope.nodes
+                .filter((n) =>
+                    (n.label + ' ' + n.file_path)
+                        .toLowerCase()
+                        .includes(query.trim().toLowerCase()),
+                )
+                .slice(0, 40) || [],
+        [scene, query],
+    );
+    const issue = error || result.error;
+    const group = mode === 'Folders' || mode === 'Clusters';
+    const connections = (incoming: boolean) => {
+        const links = scene!.scope.edges.filter((e) =>
+            incoming ? e.target === selected : e.source === selected,
+        );
+        return (
+            <div>
+                <h4>
+                    {incoming ? 'Incoming' : 'Outgoing'} · {links.length}
+                </h4>
+                {links.slice(0, 100).map((e) => {
+                    const n = scope.get(incoming ? e.source : e.target);
+                    return (
+                        n &&
+                        entry(
+                            n,
+                            () => focus(n.id),
+                            e.type.toLowerCase() +
+                                (e.count
+                                    ? ' ×' + e.count
+                                    : e.line
+                                      ? ' L' + e.line
+                                      : ''),
+                        )
+                    );
+                })}
+                {links.length > 100 && <small>Showing first 100</small>}
+            </div>
+        );
+    };
+    return (
+        <div className="cx">
+            <header>
+                <div>
+                    <h2>Codebase Explorer</h2>
+                    <small>
+                        {name}{' '}
+                        {data &&
+                            ' · ' +
+                                data.nodes.filter((n) => n.type === 'FILE')
+                                    .length +
+                                ' files'}
+                    </small>
+                </div>
+                <div className="cx-search">
+                    <input
+                        aria-label="Search graph"
+                        placeholder={
+                            target
+                                ? 'Choose destination…'
+                                : 'Find in ' + mode.toLowerCase() + '…'
+                        }
+                        value={query}
+                        onFocus={() => expand(false)}
+                        onChange={(e) => search(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' && matches[0])
+                                focus(matches[0].id);
+                            if (e.key === 'Escape') {
+                                search('');
+                                setTarget(false);
+                            }
+                        }}
+                    />
+                    {(query || target) && (
+                        <div className="cx-results">
+                            <button
+                                onClick={() => {
+                                    setTarget(false);
+                                    search('');
+                                }}
+                            >
+                                Cancel
+                            </button>
+                            {matches.length ? (
+                                matches.map((n) => entry(n, () => focus(n.id)))
+                            ) : (
+                                <p>No matches here</p>
+                            )}
                         </div>
-                    ) : (
-                        <DependencyGraph
-                            nodes={nodes}
-                            edges={edges}
-                            onNodeClick={handleNodeClick}
-                            selectedNodeId={selectedNode?.id}
-                            highlightedNodeIds={impactedNodes}
-                        />
                     )}
                 </div>
-
-                {selectedNode && (
-                    <div className="w-80 h-full min-h-0 border-l border-[color:var(--color-border)] p-4 overflow-y-auto">
-                        <div className="mb-6">
-                            <div className="flex items-center gap-2 mb-2">
-                                <h4 className="font-display font-semibold">{selectedNode.label}</h4>
-                            </div>
-                            <Badge variant="secondary" className="mb-2">{selectedNode.type}</Badge>
-                            {selectedNode.metadata?.language && (
-                                <p className="text-sm text-[color:var(--color-text-muted)]">Language: {selectedNode.metadata.language}</p>
-                            )}
-                        </div>
-
-                        <div className="mb-6">
-                            <h5 className="text-sm font-medium mb-2 text-[color:var(--color-text-secondary)]">
-                                Dependencies ({selectedNode.dependencies.length})
-                            </h5>
-                            {selectedNode.dependencies.length > 0 ? (
-                                <div className="space-y-1">
-                                    {selectedNode.dependencies.map(dep => {
-                                        const depNode = nodes.find(n => n.id === dep);
-                                        return (
-                                            <button
-                                                key={dep}
-                                                onClick={() => depNode && handleNodeClick(depNode)}
-                                                className="w-full text-left px-3 py-2 rounded-lg bg-[color:var(--color-bg-muted)] hover:bg-[color:var(--color-bg-elevated)] transition-colors text-sm"
-                                            >
-                                                {depNode?.label || dep}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            ) : (
-                                <p className="text-sm text-[color:var(--color-text-muted)]">No dependencies</p>
-                            )}
-                        </div>
-
-                        <div>
-                            <h5 className="text-sm font-medium mb-2 text-[color:var(--color-text-secondary)]">
-                                Impact Analysis ({impactedNodes.length})
-                            </h5>
-                            {impactedNodes.length > 0 ? (
-                                <div className="space-y-1">
-                                    {impactedNodes.map(id => {
-                                        const node = nodes.find(n => n.id === id);
-                                        return (
-                                            <button
-                                                key={id}
-                                                onClick={() => node && handleNodeClick(node)}
-                                                className="w-full text-left px-3 py-2 rounded-lg bg-warning/10 border border-warning/30 hover:bg-warning/20 transition-colors text-sm"
-                                            >
-                                                {node?.label || id}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            ) : (
-                                <p className="text-sm text-[color:var(--color-text-muted)]">No dependents - safe to modify</p>
-                            )}
-                        </div>
-                    </div>
+                {discovery && (
+                    <button
+                        className="cx-magic"
+                        aria-label="Search code"
+                        aria-expanded={discover}
+                        onClick={() => {
+                            expand(!discover);
+                            search('');
+                            setTarget(false);
+                        }}
+                    >
+                        <i data-state={status?.state} />
+                        Search code
+                    </button>
+                )}
+                {refresh && <button onClick={refresh}>Refresh</button>}
+                {close && <button onClick={close}>Close ×</button>}
+            </header>
+            <nav>
+                {modes.map((m) => (
+                    <button
+                        key={m}
+                        aria-pressed={mode === m}
+                        onClick={() =>
+                            go({
+                                ...initial,
+                                group: undefined,
+                                mode: m,
+                                external: opt.external,
+                            })
+                        }
+                    >
+                        {m}
+                    </button>
+                ))}
+            </nav>
+            <div className="cx-options">
+                {history.length > 0 && (
+                    <button
+                        onClick={() => {
+                            go(history[history.length - 1], false);
+                            save(history.slice(0, -1));
+                        }}
+                    >
+                        ← Back
+                    </button>
+                )}
+                {(opt.focus || opt.group) && (
+                    <button
+                        onClick={() =>
+                            go({ focus: '', to: '', group: undefined })
+                        }
+                    >
+                        All {mode.toLowerCase()}
+                    </button>
+                )}
+                {mode === 'Folders' && !opt.focus && (
+                    <select
+                        aria-label="Folder depth"
+                        value={opt.folderDepth || 0}
+                        onChange={(e) => go({ folderDepth: +e.target.value })}
+                    >
+                        <option value={0}>Auto depth</option>
+                        {[1, 2, 3, 4, 5].map((level) => (
+                            <option key={level} value={level}>
+                                Level {level}
+                            </option>
+                        ))}
+                        <option value={1000}>Every folder</option>
+                    </select>
+                )}
+                {opt.focus && !opt.to ? (
+                    <>
+                        <select
+                            aria-label="Direction"
+                            value={opt.direction}
+                            onChange={(e) =>
+                                go({
+                                    direction: e.target
+                                        .value as Options['direction'],
+                                })
+                            }
+                        >
+                            {['Both', 'Impact', 'Dependencies'].map((d) => (
+                                <option key={d}>{d}</option>
+                            ))}
+                        </select>
+                        <select
+                            aria-label="Depth"
+                            value={opt.depth}
+                            onChange={(e) => go({ depth: +e.target.value })}
+                        >
+                            {[1, 2, 3, 5, 10].map((i) => (
+                                <option value={i} key={i}>
+                                    {i} hop{i > 1 ? 's' : ''}
+                                </option>
+                            ))}
+                        </select>
+                        <button onClick={() => setTarget(!target)}>
+                            Trace path →
+                        </button>
+                    </>
+                ) : (
+                    <>
+                        {mode !== 'Calls' && mode !== 'Cycles' && (
+                            <>
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        checked={opt.external}
+                                        onChange={() =>
+                                            go({
+                                                external: !opt.external,
+                                                focus: '',
+                                                to: '',
+                                            })
+                                        }
+                                    />{' '}
+                                    Packages
+                                </label>
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        checked={opt.isolated}
+                                        onChange={() =>
+                                            go({
+                                                isolated: !opt.isolated,
+                                                focus: '',
+                                                to: '',
+                                            })
+                                        }
+                                    />{' '}
+                                    Isolated
+                                </label>
+                            </>
+                        )}
+                    </>
+                )}
+                <button onClick={() => go({ grid: !opt.grid }, false)}>
+                    {opt.grid ? 'Auto layout' : 'Grid'}
+                </button>
+                {scene && (
+                    <small>
+                        {mode === 'Clusters' ? 'Inferred groups · ' : ''}
+                        {scene.total} nodes · {scene.cycleCount} cyclic groups
+                    </small>
                 )}
             </div>
-
-            {!hasRealData && (
-                <div className="p-4 border-t border-[color:var(--color-border)] bg-[color:var(--color-bg-muted)]">
-                    <p className="text-sm text-center text-[color:var(--color-text-secondary)]">
-                        Upload a project in the <strong>Project</strong> tab to see your real dependency graph
-                    </p>
+            {data?.stats?.truncated && (
+                <div className="cx-alert">
+                    Partial graph. Paths, cycles and impact cover loaded
+                    relationships only.
                 </div>
+            )}
+            {!!issues.length && (
+                <details className="cx-alert">
+                    <summary>
+                        {issues.length} files with parse or resolution warnings
+                    </summary>
+                    {issues.map((n) => (
+                        <div key={n.id}>
+                            {n.file_path} ·{' '}
+                            {n.parse_error ? 'Partial parse ' : ''}
+                            {n.unresolved?.join(', ')}
+                        </div>
+                    ))}
+                </details>
+            )}
+            {notice && (
+                <div role="status" className="cx-alert">
+                    {notice}
+                </div>
+            )}
+            <main>
+                {discover && discovery && (
+                    <CodeSearch
+                        source={discovery}
+                        status={status}
+                        retry={retry}
+                        chat={chat}
+                        open={open}
+                        close={() => expand(false)}
+                        locate={(hit) => {
+                            const n = data?.nodes.find(
+                                (n) =>
+                                    n.type === 'FILE' &&
+                                    n.file_path === hit.file_path,
+                            );
+                            if (n)
+                                go({ ...initial, mode: 'Files', focus: n.id });
+                            else
+                                open({
+                                    ...hit,
+                                    id: hit.file_path,
+                                    type: 'FILE',
+                                    label: hit.file_path,
+                                });
+                        }}
+                    />
+                )}
+                {issue ? (
+                    <div className="cx-empty">{issue}</div>
+                ) : !data || busy || !scene ? (
+                    <div className="cx-empty">Building map…</div>
+                ) : !scene.nodes.length ? (
+                    <div className="cx-empty">
+                        {opt.to
+                            ? 'No directed path in this view.'
+                            : mode === 'Cycles'
+                              ? 'No import cycles detected.'
+                              : mode === 'Calls'
+                                ? 'No statically resolved calls.'
+                                : group
+                                  ? 'No groups here. Try Files.'
+                                  : 'No matches. Check filters or re-index the project.'}
+                    </div>
+                ) : (
+                    <>
+                        <DependencyGraph
+                            scene={scene}
+                            selected={selected}
+                            choose={choose}
+                        />
+                        {item && !discover && (
+                            <aside>
+                                <button
+                                    className="cx-close"
+                                    aria-label="Close details"
+                                    onClick={() => select('')}
+                                >
+                                    ×
+                                </button>
+                                <small style={{ color: tint(item) }}>
+                                    {item.type.replace('_', ' ')}
+                                </small>
+                                <h3>{item.label}</h3>
+                                <small>
+                                    {item.file_path}
+                                    {item.start_line
+                                        ? ' · L' + item.start_line
+                                        : ''}
+                                </small>
+                                <div className="cx-actions">
+                                    {item.members ? (
+                                        <button
+                                            onClick={() =>
+                                                go({
+                                                    ...initial,
+                                                    mode: 'Files',
+                                                    group: item.members,
+                                                    external: opt.external,
+                                                })
+                                            }
+                                        >
+                                            Explore {item.members.length} files
+                                            →
+                                        </button>
+                                    ) : item.file_path &&
+                                      (!available || available(item)) ? (
+                                        <>
+                                            <button onClick={() => open(item)}>
+                                                Open file ↗
+                                            </button>
+                                            {chat && (
+                                                <button
+                                                    onClick={() =>
+                                                        open(item, true)
+                                                    }
+                                                >
+                                                    Attach to chat
+                                                </button>
+                                            )}
+                                        </>
+                                    ) : item.file_path ? (
+                                        <small>
+                                            Source preview unavailable
+                                        </small>
+                                    ) : null}
+                                    {discovery &&
+                                        item.type === 'FILE' &&
+                                        status?.state === 'ready' && (
+                                            <Related
+                                                key={item.id}
+                                                source={discovery}
+                                                item={item}
+                                                apply={(similar) =>
+                                                    go({
+                                                        ...initial,
+                                                        focus: item.id,
+                                                        similar,
+                                                    })
+                                                }
+                                            />
+                                        )}
+                                    {opt.focus !== selected && (
+                                        <button onClick={() => focus(selected)}>
+                                            Focus here
+                                        </button>
+                                    )}
+                                </div>
+                                {opt.similar && opt.focus === selected && (
+                                    <section className="cx-near">
+                                        <h4>Similar code</h4>
+                                        <small>
+                                            Cosine similarity · dotted lines
+                                            suggest related code. Arrows show
+                                            imports.
+                                        </small>
+                                        {opt.similar.map((hit) => {
+                                            const n = scene.scope.nodes.find(
+                                                (n) =>
+                                                    n.file_path ===
+                                                    hit.file_path,
+                                            );
+                                            return (
+                                                n &&
+                                                entry(
+                                                    n,
+                                                    () => focus(n.id),
+                                                    hit.cosine?.toFixed(2),
+                                                )
+                                            );
+                                        })}
+                                        <button
+                                            onClick={() =>
+                                                go({ focus: selected })
+                                            }
+                                        >
+                                            Hide similarity
+                                        </button>
+                                    </section>
+                                )}
+                                {item.members && (
+                                    <details>
+                                        <summary>Members</summary>
+                                        {item.members.slice(0, 100).map((id) =>
+                                            entry(raw.get(id)!, () =>
+                                                go({
+                                                    ...initial,
+                                                    focus: id,
+                                                    external: opt.external,
+                                                }),
+                                            ),
+                                        )}
+                                    </details>
+                                )}
+                                {opt.focus === selected && !opt.to && (
+                                    <details>
+                                        <summary>
+                                            Potential impact ·{' '}
+                                            {scene.impact.length}
+                                        </summary>
+                                        {scene.impact
+                                            .slice(0, 100)
+                                            .map(
+                                                ([id, depth]) =>
+                                                    scope.has(id) &&
+                                                    entry(
+                                                        scope.get(id)!,
+                                                        () => focus(id),
+                                                        depth + ' hops',
+                                                    ),
+                                            )}
+                                        {scene.impact.length > 100 && (
+                                            <small>Showing first 100</small>
+                                        )}
+                                    </details>
+                                )}
+                                {connections(false)}
+                                {connections(true)}
+                            </aside>
+                        )}
+                    </>
+                )}
+            </main>
+            {scene && (
+                <footer>
+                    <span>
+                        {scene.path.length
+                            ? scene.path.length - 1 + ' hops · shortest path'
+                            : scene.nodes.length +
+                              ' shown · ' +
+                              scene.edges.length +
+                              '/' +
+                              scene.links +
+                              ' links on page'}
+                    </span>
+                    {scene.total > PAGE && (
+                        <>
+                            <button
+                                disabled={!opt.page}
+                                onClick={() =>
+                                    go({ page: opt.page - 1 }, false)
+                                }
+                            >
+                                Prev
+                            </button>
+                            {opt.page + 1}/{Math.ceil(scene.total / PAGE)}
+                            <button
+                                disabled={(opt.page + 1) * PAGE >= scene.total}
+                                onClick={() =>
+                                    go({ page: opt.page + 1 }, false)
+                                }
+                            >
+                                Next
+                            </button>
+                        </>
+                    )}
+                    <span className="cx-key">
+                        {opt.similar && (
+                            <span className="cx-purple">··· Similar · </span>
+                        )}
+                        <b>→ Outgoing</b> · <em>← Incoming</em> · Drag to pan
+                    </span>
+                </footer>
             )}
         </div>
     );
 }
-
-export default GraphPanel;

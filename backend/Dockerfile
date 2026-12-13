@@ -1,27 +1,18 @@
-FROM python:3.11-slim
+FROM python:3.11-bookworm
 
 # Set working directory
 WORKDIR /app
-
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    gcc \
-    g++ \
-    git \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first for better caching
 COPY requirements.txt .
 
 # Install Python dependencies
-RUN pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=secret,id=ca,target=/run/secrets/ca \
+    if [ -f /run/secrets/ca ]; then export PIP_CERT=/run/secrets/ca; fi && \
+    pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
-COPY . .
-
-# Create necessary directories
-RUN mkdir -p uploads logs
+COPY src ./src
 
 # Expose port
 EXPOSE 8000

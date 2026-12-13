@@ -1,7 +1,9 @@
-import { useRef, useState, useEffect, useMemo } from 'react';
-import Editor, { OnMount, OnChange } from '@monaco-editor/react';
+import { lazy, Suspense, useRef, useState, useEffect, useMemo } from 'react';
+import type { OnMount, OnChange } from '@monaco-editor/react';
 import { useStore, CodeSelectionRange } from '../../store/useStore';
 import Badge from '../../ui/Badge';
+
+const Editor = lazy(() => import("./LocalEditor"));
 
 interface SelectionContextDraft {
     text: string;
@@ -12,6 +14,7 @@ interface SelectionContextDraft {
 interface CodeEditorProps {
     value?: string;
     initialValue?: string;
+    revealLine?: number;
     filename?: string;
     languageMode?: string;
     onChange?: (value: string) => void;
@@ -67,6 +70,7 @@ function syncFilenameExtension(filename: string, extension: string): string {
 function CodeEditor({
     value,
     initialValue = '',
+    revealLine,
     filename = 'untitled.py',
     languageMode = 'python',
     onChange,
@@ -108,6 +112,10 @@ function CodeEditor({
 
     const handleEditorDidMount: OnMount = (editor, monaco) => {
         editorRef.current = editor;
+        if (revealLine) {
+            editor.setPosition({lineNumber:revealLine,column:1});
+            editor.revealLineInCenter(revealLine);
+        }
         setIsEditorReady(true);
 
         monaco.editor.defineTheme('socraticDark', {
@@ -330,9 +338,9 @@ function CodeEditor({
             </div>
 
             <div className="flex-1 min-h-0">
-                <Editor
+                <Suspense fallback={<span>Loading editor…</span>}><Editor
                     height="100%"
-                    language={languageMode}
+                    language={languageMode.replace(/^(java|type)scriptreact$/, '$1script')}
                     value={effectiveValue}
                     onChange={handleChange}
                     onMount={handleEditorDidMount}
@@ -369,7 +377,7 @@ function CodeEditor({
                         tabSize: 2,
                         wordWrap: 'on',
                     }}
-                />
+                /></Suspense>
             </div>
 
             <div className="h-6 px-4 flex items-center justify-between text-xs border-t border-[color:var(--color-border)] bg-[color:var(--color-bg-secondary)]">

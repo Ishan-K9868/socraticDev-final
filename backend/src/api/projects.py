@@ -1,6 +1,8 @@
 """Project management API endpoints."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Header
+from fastapi.concurrency import run_in_threadpool
+from .query import require_index
 from pydantic import BaseModel
 from typing import List, Optional
 
@@ -84,8 +86,9 @@ async def get_project(project_id: str):
 
 
 @router.put("/{project_id}")
-async def update_project(project_id: str, request: UpdateProjectRequest):
+async def update_project(project_id: str, request: UpdateProjectRequest, x_preview_token: str = Header("")):
     """Update project with changed files."""
+    await run_in_threadpool(require_index, project_id, x_preview_token)
     project_service = get_project_service()
     
     try:
@@ -106,8 +109,9 @@ async def update_project(project_id: str, request: UpdateProjectRequest):
 
 
 @router.delete("/{project_id}")
-async def delete_project(project_id: str):
+async def delete_project(project_id: str, x_preview_token: str = Header("")):
     """Delete a project and all its data."""
+    await run_in_threadpool(require_index, project_id, x_preview_token)
     project_service = get_project_service()
     
     try:

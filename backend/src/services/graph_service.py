@@ -88,6 +88,8 @@ class GraphService:
         Validates: Requirements 9.5
         """
         indexes = [
+            "CREATE INDEX code_node_id IF NOT EXISTS FOR (n:CodeNode) ON (n.id)",
+            "CREATE INDEX external_module_id IF NOT EXISTS FOR (n:ExternalModule) ON (n.id)",
             # Index on function names
             "CREATE INDEX entity_function_name IF NOT EXISTS FOR (n:Function) ON (n.name)",
             # Index on class names
@@ -259,6 +261,9 @@ class GraphService:
                 "language": entity.language.value,
             }
             
+            if entity_type == EntityType.FILE:
+                data["unresolved"] = entity.metadata.get("unresolved", [])
+                data["parse_error"] = bool(entity.metadata.get("parse_error"))
             # Add optional fields
             if entity.signature:
                 data["signature"] = entity.signature
@@ -276,7 +281,7 @@ class GraphService:
         # Create entities in batch using UNWIND
         query = f"""
         UNWIND $entities AS entity
-        CREATE (n:{label})
+        CREATE (n:{label}:CodeNode)
         SET n = entity
         RETURN id(n) AS node_id
         """
@@ -436,7 +441,7 @@ class GraphService:
                 
                 entity_query = f"""
                 UNWIND $entities AS entity
-                CREATE (n:{label})
+                CREATE (n:{label}:CodeNode)
                 SET n = entity
                 RETURN id(n) AS node_id
                 """
@@ -538,7 +543,7 @@ class GraphService:
 
                 external_query = f"""
                 UNWIND $relationships AS rel
-                MATCH (source {{id: rel.source_id}})
+                MATCH (source:CodeNode {{id: rel.source_id}})
                 MERGE (target:ExternalModule {{id: rel.target_id}})
                 ON CREATE SET target.name = substring(rel.target_id, 9)
                 CREATE (source)-[r:{relationship_type.value}]->(target)
@@ -547,8 +552,8 @@ class GraphService:
                 """
                 internal_query = f"""
                 UNWIND $relationships AS rel
-                MATCH (source {{id: rel.source_id}})
-                MATCH (target {{id: rel.target_id}})
+                MATCH (source:CodeNode {{id: rel.source_id}})
+                MATCH (target:CodeNode {{id: rel.target_id}})
                 CREATE (source)-[r:{relationship_type.value}]->(target)
                 SET r.metadata = COALESCE(rel.metadata, '{{}}')
                 RETURN count(r) AS count
@@ -562,8 +567,8 @@ class GraphService:
                 rel_data = _serialize(relationships)
                 query = f"""
                 UNWIND $relationships AS rel
-                MATCH (source {{id: rel.source_id}})
-                MATCH (target {{id: rel.target_id}})
+                MATCH (source:CodeNode {{id: rel.source_id}})
+                MATCH (target:CodeNode {{id: rel.target_id}})
                 CREATE (source)-[r:{relationship_type.value}]->(target)
                 SET r.metadata = COALESCE(rel.metadata, '{{}}')
                 RETURN count(r) AS count
@@ -603,7 +608,7 @@ class GraphService:
         query = """
         MATCH (caller)-[:CALLS]->(target {id: $function_id, project_id: $project_id})
         WHERE caller.project_id = $project_id
-        RETURN caller
+        RETURN caller {.*, labels:labels(caller)} AS caller
         """
         
         try:
@@ -637,7 +642,7 @@ class GraphService:
         query = """
         MATCH (source {id: $function_id, project_id: $project_id})-[:CALLS|USES]->(dep)
         WHERE dep.project_id = $project_id
-        RETURN dep
+        RETURN dep {.*, labels:labels(dep)} AS dep
         """
         
         try:
@@ -732,70 +737,51 @@ class GraphService:
             
         Validates: Requirements 5.1, 5.5
         """
-        # Query for transitive dependencies with path tracking
+        # Expand each caller once. Enumerating all variable-length paths can
+        # grow exponentially on a layered graph even at modest depths.
+        if not 1 <= max_depth <= 10:
+            raise ValueError("Impact depth must be between 1 and 10")
         query = """
-        MATCH path = (source {id: $function_id, project_id: $project_id})-[:CALLS*1..]->(dep)
-        WHERE length(path) <= $max_depth
+        MATCH (dep)-[:CALLS]->(target)
+        WHERE target.project_id = $project_id AND target.id IN $frontier
           AND dep.project_id = $project_id
-          AND ALL(node IN nodes(path) WHERE node.project_id = $project_id)
-        WITH dep, path, 
-             length(path) AS depth,
-             [node IN nodes(path) | node.id] AS node_ids
-        RETURN DISTINCT 
-            dep,
-            depth,
-            node_ids
-        ORDER BY depth
+        RETURN target.id AS parent, dep {.*, labels: labels(dep)} AS dep
+        ORDER BY parent, dep.id LIMIT $limit
         """
-        
         try:
-            # Get the root function
-            root_query = "MATCH (f {id: $function_id, project_id: $project_id}) RETURN f"
             root_result = await self.neo4j.execute_with_retry(
-                root_query, 
-                {"function_id": function_id, "project_id": project_id}
+                "MATCH (f {id: $function_id, project_id: $project_id}) RETURN f {.*, labels:labels(f)} AS f",
+                {"function_id": function_id, "project_id": project_id},
             )
-            
             if not root_result:
                 raise DatabaseQueryError(f"Function {function_id} not found in project {project_id}")
-            
             root = self._node_to_entity(root_result[0]["f"])
-            
-            # Get dependencies
-            result = await self.neo4j.execute_with_retry(
-                query,
-                {"function_id": function_id, "project_id": project_id, "max_depth": max_depth}
-            )
-            
-            # Process results and detect cycles
-            dependencies: List[DependencyNode] = []
-            circular_deps: List[List[str]] = []
-            seen_paths: Set[Tuple[str, ...]] = set()
-            
-            for record in result:
-                dep_entity = self._node_to_entity(record["dep"])
-                depth = record["depth"]
-                node_ids = record["node_ids"]
-                
-                # Check for cycles (if a node appears twice in the path)
-                if len(node_ids) != len(set(node_ids)):
-                    # Found a cycle
-                    cycle = self._extract_cycle(node_ids)
-                    if cycle and tuple(cycle) not in seen_paths:
-                        circular_deps.append(cycle)
-                        seen_paths.add(tuple(cycle))
-                
-                dependencies.append(
-                    DependencyNode(
-                        entity=dep_entity,
-                        depth=depth,
-                        path=node_ids
-                    )
+            dependencies = []
+            circular_deps = []
+            paths = {function_id: [function_id]}
+            frontier = [function_id]
+            remaining = 10000
+            for depth in range(1, max_depth + 1):
+                rows = await self.neo4j.execute_with_retry(
+                    query, {"frontier": frontier, "project_id": project_id, "limit": remaining}
                 )
-            
-            # Check if results were truncated
-            truncated = len(result) > 0 and any(d.depth >= max_depth for d in dependencies)
-            
+                remaining -= len(rows)
+                frontier = []
+                for row in rows:
+                    node_id = row["dep"]["id"]
+                    path = paths[row["parent"]] + [node_id]
+                    if node_id in paths:
+                        if node_id in path[:-1]:
+                            circular_deps.append(self._extract_cycle(path))
+                        continue
+                    paths[node_id] = path
+                    frontier.append(node_id)
+                    dependencies.append(DependencyNode(
+                        entity=self._node_to_entity(row["dep"]), depth=depth, path=path
+                    ))
+                if not frontier or not remaining:
+                    break
+            truncated = bool(frontier) or not remaining
             logger.info(
                 f"Impact analysis for {function_id}: "
                 f"{len(dependencies)} dependencies, "

@@ -22,6 +22,16 @@ from .chroma_manager import ChromaConnectionManager, get_chroma_manager
 logger = logging.getLogger(__name__)
 
 
+def _similarity(collection: Collection, distance: float) -> float:
+    """Convert the collection's distance metric to a higher-is-better score."""
+    space = (collection.metadata or {}).get("hnsw:space", "l2")
+    if space in ("cosine", "ip"):
+        return 1.0 - distance
+    # Chroma defaults to squared L2, which can be arbitrarily large. Preserve
+    # the distance order while keeping all matches at a zero threshold.
+    return 1.0 / (1.0 + max(0.0, distance))
+
+
 class VectorService:
     """Service for managing vector embeddings and semantic search.
     
@@ -272,7 +282,7 @@ class VectorService:
                 if results and results["ids"] and results["ids"][0]:
                     for i, entity_id in enumerate(results["ids"][0]):
                         distance = results["distances"][0][i]
-                        similarity = 1.0 - distance  # Convert distance to similarity
+                        similarity = _similarity(collection, distance)
                         
                         # Filter by similarity threshold
                         if similarity >= similarity_threshold:
@@ -354,7 +364,7 @@ class VectorService:
             # Check if collection exists
             if not self.chroma_manager.collection_exists(collection_name):
                 raise DatabaseQueryError(
-                    f"Collection for project {project_id} does not exist",
+                    f"Entity {entity_id} not found because the collection for project {project_id} does not exist",
                     details={"project_id": project_id}
                 )
             
@@ -392,7 +402,7 @@ class VectorService:
                         continue
                     
                     distance = results["distances"][0][i]
-                    similarity = 1.0 - distance
+                    similarity = _similarity(collection, distance)
                     
                     similar_entities.append({
                         "id": result_id,

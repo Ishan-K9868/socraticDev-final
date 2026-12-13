@@ -41,3 +41,8 @@ coverage/
 .eslintcache
 TECHNICAL_BRIEF.md
 SocraticDev_Pitch_Updated.txt
+# Private, expiring upload previews and runtime sessions
+/backend/upload_sessions/
+
+# Python bytecode from the model installer
+/deploy/__pycache__/

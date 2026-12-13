@@ -1,10 +1,10 @@
+import {useProjectSource} from './useProjectSource';
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { useGSAP } from '@gsap/react';
 import { gsap } from 'gsap';
 import { useStore } from '../../store/useStore';
 import {
     processUploadedFiles,
-    buildDependencyGraph,
     ProjectFile,
     shouldIgnoreUploadPath,
     isBackendSupportedUploadFile,
@@ -12,12 +12,12 @@ import {
 } from '../../utils/projectAnalyzer';
 import { FileExplorer } from '../explorer';
 import Button from '../../ui/Button';
-import Badge from '../../ui/Badge';
 import { graphragAPI, UploadStatusResponse } from '../../services';
 
-function ProjectUpload() {
+function ProjectUpload({onGraph,onOpen}:{onGraph:()=>void;onOpen:()=>void}) {
     const containerRef = useRef<HTMLDivElement>(null);
     const dropZoneRef = useRef<HTMLDivElement>(null);
+    const {notice,openSource}=useProjectSource();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isDragging, setIsDragging] = useState(false);
     const [isProcessing, setIsProcessing] = useState(false);
@@ -45,8 +45,7 @@ function ProjectUpload() {
         selectedFile,
         setProjectContext,
         setProjectFiles,
-        setSelectedFile,
-        setDependencyGraph,
+
         setProjectStats,
         clearProject
     } = useStore();
@@ -110,7 +109,7 @@ function ProjectUpload() {
                 type: 'file',
                 size: 0,
                 language: getLanguageFromExtension(fileName),
-                content: '// File content preview is unavailable for GitHub uploads in this prototype.',
+                content: undefined,
             };
 
             if (parts.length > 1) {
@@ -135,7 +134,7 @@ function ProjectUpload() {
             view_mode: 'file',
             include_external: false,
             include_isolated: true,
-            max_nodes: 5000,
+            max_nodes: 10000,
             max_edges: 5000,
         });
 
@@ -263,11 +262,6 @@ function ProjectUpload() {
 
             // Store project files temporarily (don't show UI yet)
             setPendingFiles(files);
-
-            // Build dependency graph from real imports
-            const graph = buildDependencyGraph(files);
-            setDependencyGraph(graph as any);
-
             // Get project name from root folder
             const detectedProjectName = files[0]?.type === 'directory'
                 ? files[0].name
@@ -305,6 +299,7 @@ function ProjectUpload() {
                 projectName: detectedProjectName,
             });
 
+            if(response.preview_token) sessionStorage.setItem('preview:'+response.project_id,response.preview_token);
             setSessionId(response.session_id);
             // Keep isProcessing = true, polling will continue via useEffect
             // project_id will come from status polling
@@ -313,7 +308,7 @@ function ProjectUpload() {
             setError(err instanceof Error ? err.message : 'Failed to process files');
             setIsProcessing(false);
         }
-    }, [setDependencyGraph]);
+    }, []);
 
     const handleDrop = useCallback((e: React.DragEvent) => {
         e.preventDefault();
@@ -342,11 +337,13 @@ function ProjectUpload() {
         setError(null);
 
         try {
+            setPendingFiles([]);
             const response = await graphragAPI.uploadFromGithub({
                 githubUrl: githubUrl.trim(),
                 projectName: projectName.trim(),
             });
 
+            if(response.preview_token) sessionStorage.setItem('preview:'+response.project_id,response.preview_token);
             setSessionId(response.session_id);
             // project_id will come from status polling
             // Polling will continue via useEffect
@@ -370,6 +367,7 @@ function ProjectUpload() {
         setError(null);
 
         try {
+            setPendingFiles([]);
             const detectedProjectName = zipFile.name.replace('.zip', '');
             setProjectName(detectedProjectName);
 
@@ -378,6 +376,7 @@ function ProjectUpload() {
                 projectName: detectedProjectName,
             });
 
+            if(response.preview_token) sessionStorage.setItem('preview:'+response.project_id,response.preview_token);
             setSessionId(response.session_id);
             // project_id will come from status polling
             // Polling will continue via useEffect
@@ -388,6 +387,7 @@ function ProjectUpload() {
     }, []);
 
     const handleClearProject = useCallback(() => {
+        if(projectContext)sessionStorage.removeItem('preview:'+projectContext.id);
         clearProject();
         setError(null);
         setSessionId(null);
@@ -400,13 +400,7 @@ function ProjectUpload() {
         setProgress(0);
         pollFailureCountRef.current = 0;
         pendingSinceRef.current = null;
-    }, [clearProject, setProjectStats]);
-
-    const handleFileSelect = useCallback((file: ProjectFile) => {
-        if (file.type === 'file' && file.content) {
-            setSelectedFile(file);
-        }
-    }, [setSelectedFile]);
+    }, [clearProject, setProjectStats,projectContext]);
 
     // Count total files
     const countFiles = (items: ProjectFile[]): number => {
@@ -531,7 +525,7 @@ function ProjectUpload() {
                                         className="hidden"
                                         id="file-upload"
                                         multiple
-                                        // @ts-ignore - webkitdirectory is a valid attribute
+                                        // @ts-expect-error React 18 lacks the directory input attribute
                                         webkitdirectory=""
                                     />
                                     <label htmlFor="file-upload">
@@ -714,20 +708,21 @@ function ProjectUpload() {
                         )}
                     </div>
 
+                    {notice && <p role="status" className="px-4 py-2 text-xs">{notice}</p>}
                     {/* File Explorer */}
                     <div className="flex-1 overflow-y-auto p-2">
                         {projectFiles.length > 0 ? (
                             <FileExplorer
                                 files={projectFiles}
                                 selectedFile={selectedFile}
-                                onFileSelect={handleFileSelect}
+                                onFileSelect={async f=>{if(await openSource(f))onOpen()}}
                             />
                         ) : (
                             <div className="h-full flex items-center justify-center text-center px-6">
                                 <div className="max-w-md space-y-2">
                                     <p className="font-medium">Project processed successfully</p>
                                     <p className="text-sm text-[color:var(--color-text-muted)]">
-                                        File previews are unavailable for this upload type, but graph/query features are ready.
+                                        The file list could not be loaded. Check the Graph tab or retry the import.
                                     </p>
                                 </div>
                             </div>
@@ -736,12 +731,7 @@ function ProjectUpload() {
 
                     {/* Footer */}
                     <div className="p-4 border-t border-[color:var(--color-border)]">
-                        <Badge variant="accent" className="w-full justify-center">
-                            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                            </svg>
-                            Click a file to view | Graph tab shows dependencies
-                        </Badge>
+                        <Button className="w-full" onClick={onGraph}>Explore dependencies →</Button>
                     </div>
                 </>
             )}

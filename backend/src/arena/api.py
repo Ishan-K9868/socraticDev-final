@@ -199,3 +199,32 @@ def chat(attempt: str, body: Message, request: Request, key=Depends(storage.owne
         )
     )
     return StreamingResponse(stream_chat(prompt), media_type="text/plain")
+
+
+@router.get("/{attempt}/graph")
+def draft_graph(attempt: str, request: Request, key=Depends(storage.owner)):
+    """Analyze only the candidate's saved source. No catalog/runner access."""
+    throttle(request,"graph",60)
+    s=storage.read(key,attempt)
+    from ..services.draft_graph import analyze
+    from ..services.code_index import digest, index
+    files = s["draft"]["files"]
+    graph = analyze(files)
+    # Each snapshot has its own capability, scoped to this authenticated draft.
+    project = "draft-" + digest(attempt + json.dumps(files, sort_keys=True))
+    token = digest(key + project)
+    starts = {n["file_path"]: set() for n in graph["nodes"] if n["type"] == "FILE"}
+    for node in graph["nodes"]:
+        if node["file_path"] in starts:
+            starts[node["file_path"]].add(node["start_line"])
+    try:
+        declarations = (
+            (n["label"], n["file_path"], n["start_line"], n["end_line"])
+            for n in graph["nodes"] if n["type"] in ("FUNCTION", "CLASS")
+        )
+        index.stage(project, digest(token), files.items(), starts, declarations)
+        graph["search"] = {"project": project, "token": token}
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Draft search unavailable")
+    return graph

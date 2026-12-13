@@ -90,18 +90,13 @@ def _setup_upload_task_mocks(monkeypatch, create_project_side_effect=None):
     monkeypatch.setattr(upload_tasks, "CodeParserService", lambda: parser_instance)
 
     graph_service = MagicMock()
+    graph_service.initialize_indexes = AsyncMock()
     graph_service.create_project = AsyncMock(side_effect=create_project_side_effect)
     graph_service.create_entities = AsyncMock()
     graph_service.create_relationships = AsyncMock()
     monkeypatch.setattr(upload_tasks, "GraphService", lambda manager: graph_service)
 
-    vector_service = MagicMock()
-    vector_service.store_embedding = MagicMock()
-    monkeypatch.setattr(upload_tasks, "VectorService", lambda: vector_service)
-
-    gemini_client = MagicMock()
-    gemini_client.generate_code_embedding = AsyncMock(return_value=[0.1])
-    monkeypatch.setattr(upload_tasks, "GeminiClient", lambda: gemini_client)
+    monkeypatch.setattr(upload_tasks, "index", MagicMock())
 
     manager_instance = MagicMock()
     manager_instance.close = AsyncMock()

@@ -4,10 +4,10 @@ This module provides functionality to parse source code files in multiple langua
 (Python, JavaScript, TypeScript, Java) using Tree-sitter parsers and extract code
 entities and relationships.
 
-LAST UPDATED: 2026-01-24 14:38 - Fixed relationship ID generation
 """
 
 import tree_sitter
+from .linker import syntax_links
 from tree_sitter import Parser, Node, Tree, Language
 from typing import List, Dict, Optional, Tuple, Any
 from pathlib import Path
@@ -90,6 +90,8 @@ class TreeSitterParserManager:
             self._languages[LanguageEnum.TYPESCRIPT] = Language(tree_sitter_typescript.language_typescript(), "typescript")
             self._languages[LanguageEnum.JAVA] = Language(tree_sitter_java.language(), "java")
             
+            self.tsx = Parser()
+            self.tsx.set_language(Language(tree_sitter_typescript.language_tsx(), "tsx"))
             # Create parsers for each language
             for lang, language in self._languages.items():
                 parser = Parser()
@@ -133,6 +135,30 @@ class TreeSitterParserManager:
         except Exception as e:
             logger.error(f"Failed to parse code: {e}")
             return None
+
+
+def _syntax_warning(root: Node, tsx: bool, typescript: bool) -> bool:
+    """Ignore two narrow recovery artifacts from the pinned TypeScript grammar."""
+    if not typescript and not tsx:
+        return root.has_error
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if node.is_missing:
+            return True
+        if node.type == "ERROR":
+            if (typescript and node.text == b"type" and node.parent
+                    and node.parent.type == "export_statement"
+                    and node.prev_sibling and node.prev_sibling.type == "export"
+                    and node.next_sibling and node.next_sibling.type == "*"):
+                continue  # TS 5.0 export type * from './module'
+            if (tsx and node.parent and node.parent.type == "jsx_element"
+                    and node.text.startswith(b"& ")
+                    and not any(c in node.text for c in (b"<", b">", b"{", b"}"))):
+                continue
+            return True
+        pending.extend(child for child in node.children if child.has_error)
+    return False
 
 
 class CodeParserService:
@@ -198,7 +224,9 @@ class CodeParserService:
                 )
         
         # Parse the file
-        tree = self.parser_manager.parse(content, language)
+        tsx = file_path.lower().endswith(".tsx")
+        tree = (self.parser_manager.tsx.parse(content.encode("utf8")) if tsx
+                else self.parser_manager.parse(content, language))
         if tree is None or tree.root_node is None:
             error_msg = f"Failed to parse file: {file_path}"
             logger.error(error_msg)
@@ -212,7 +240,7 @@ class CodeParserService:
             )
         
         # Check for syntax errors
-        if tree.root_node.has_error:
+        if tree.root_node.has_error and _syntax_warning(tree.root_node, tsx, language == LanguageEnum.TYPESCRIPT):
             error_msg = f"Syntax errors found in file: {file_path}"
             logger.warning(error_msg)
             errors.append(error_msg)
@@ -245,6 +273,7 @@ class CodeParserService:
                 file_path=file_path,
             )
 
+            used_ids = set()
             # Set project_id and generate IDs for extracted entities.
             for entity in entities:
                 entity.project_id = project_id
@@ -257,6 +286,10 @@ class CodeParserService:
                         start_line=entity.start_line,
                         file_path=entity.file_path,
                     )
+
+                if entity.id in used_ids:
+                    entity.id = f"{entity.id}_{len(used_ids)}"
+                used_ids.add(entity.id)
 
             entities_for_relationships = [file_entity] + entities
             relationships = self.extract_relationships(tree, file_path, language, entities_for_relationships)
@@ -504,7 +537,7 @@ class CodeParserService:
         elif language == LanguageEnum.JAVA:
             relationships = self._extract_java_relationships(tree, file_path, entities)
         
-        return relationships
+        return relationships + syntax_links(tree, entities, language)
     
     def _extract_python_entities(
         self, 
@@ -522,7 +555,7 @@ class CodeParserService:
         
         def get_text(node: Node) -> str:
             """Extract text from a node."""
-            return content[node.start_byte:node.end_byte]
+            return node.text.decode("utf8")
         
         def get_docstring(node: Node) -> Optional[str]:
             """Extract docstring from a function or class node."""
@@ -766,7 +799,7 @@ class CodeParserService:
         
         def get_text(node: Node) -> str:
             """Extract text from a node."""
-            return content[node.start_byte:node.end_byte]
+            return node.text.decode("utf8")
         
         def get_comment_docstring(node: Node) -> Optional[str]:
             """Extract JSDoc comment if present before the node."""
@@ -835,10 +868,10 @@ class CodeParserService:
             """Recursively traverse AST and extract entities."""
             
             # Extract function declarations
-            if node.type == 'function_declaration':
+            if node.type in ('function_declaration', 'method_definition'):
                 name_node = None
                 for child in node.children:
-                    if child.type == 'identifier':
+                    if child.type in ('identifier', 'property_identifier'):
                         name_node = child
                         break
                 
@@ -1081,7 +1114,7 @@ class CodeParserService:
         entities = []
 
         def get_text(node: Node) -> str:
-            return content[node.start_byte:node.end_byte]
+            return node.text.decode("utf8")
 
         def traverse(node: Node, project_id: str = ""):
             # Class declarations
@@ -1206,59 +1239,17 @@ class CodeParserService:
         Extracts CALLS, IMPORTS, EXTENDS, and USES relationships.
         """
         relationships = []
-        content = tree.text.decode('utf8')
+
         
         # Create entity lookup by name for quick reference
         entity_by_name = {e.name: e for e in entities if e.file_path == file_path}
         
         def get_text(node: Node) -> str:
             """Extract text from a node."""
-            return content[node.start_byte:node.end_byte]
-        
-        def find_containing_entity(node: Node) -> Optional[CodeEntity]:
-            """Find the entity that contains this node."""
-            for entity in entities:
-                if (entity.file_path == file_path and 
-                    entity.start_line <= node.start_point[0] + 1 <= entity.end_line):
-                    return entity
-            return None
+            return node.text.decode("utf8")
         
         def traverse(node: Node):
-            """Recursively traverse AST and extract relationships."""
-            
-            # Extract CALLS relationships from function/method calls
-            if node.type == 'call':
-                # Find the function being called
-                function_node = None
-                for child in node.children:
-                    if child.type in ['identifier', 'attribute']:
-                        function_node = child
-                        break
-                
-                if function_node:
-                    called_name = get_text(function_node)
-                    # Handle attribute access (e.g., obj.method())
-                    if '.' in called_name:
-                        called_name = called_name.split('.')[-1]
-                    
-                    # Find the containing entity (caller)
-                    caller_entity = find_containing_entity(node)
-                    
-                    if caller_entity and called_name in entity_by_name:
-                        called_entity = entity_by_name[called_name]
-                        relationships.append(CodeRelationship(
-                            source_id=caller_entity.id,
-                            target_id=called_entity.id,
-                            relationship_type=RelationshipType.CALLS,
-                            metadata={
-                                'line': node.start_point[0] + 1,
-                                'caller': caller_entity.name,
-                                'callee': called_name
-                            }
-                        ))
-            
-            # Extract EXTENDS relationships from class inheritance
-            elif node.type == 'class_definition':
+            if node.type == 'class_definition':
                 class_name = None
                 base_classes = []
                 
@@ -1287,49 +1278,6 @@ class CodeParserService:
                                 }
                             ))
             
-            # Extract IMPORTS relationships
-            elif node.type in ['import_statement', 'import_from_statement']:
-                import_text = get_text(node)
-                module_name = ""
-                imported_names = []
-                
-                if node.type == 'import_statement':
-                    for child in node.children:
-                        if child.type == 'dotted_name':
-                            module_name = get_text(child)
-                            imported_names.append(module_name)
-                
-                elif node.type == 'import_from_statement':
-                    for child in node.children:
-                        if child.type == 'dotted_name':
-                            module_name = get_text(child)
-                        elif child.type in ['dotted_name', 'identifier']:
-                            text = get_text(child)
-                            if text not in ['from', 'import']:
-                                imported_names.append(text)
-                
-                # Find the FILE entity for this file to use as source
-                file_entity = None
-                for entity in entities:
-                    if entity.entity_type == EntityType.FILE and entity.file_path == file_path:
-                        file_entity = entity
-                        break
-                
-                # Create IMPORTS relationship for each imported name
-                # Note: Import relationships use special IDs since they reference external modules
-                if file_entity:
-                    for imported_name in imported_names:
-                        relationships.append(CodeRelationship(
-                            source_id=file_entity.id,
-                            target_id=f"external:{imported_name}",
-                            relationship_type=RelationshipType.IMPORTS,
-                            metadata={
-                                'line': node.start_point[0] + 1,
-                                'module': module_name,
-                                'imported': imported_name
-                            }
-                        ))
-            
             # Recursively traverse children
             for child in node.children:
                 traverse(child)
@@ -1351,56 +1299,17 @@ class CodeParserService:
         Extracts CALLS, IMPORTS, EXTENDS, IMPLEMENTS, and USES relationships.
         """
         relationships = []
-        content = tree.text.decode('utf8')
+
         
         # Create entity lookup
         entity_by_name = {e.name: e for e in entities if e.file_path == file_path}
         
         def get_text(node: Node) -> str:
             """Extract text from a node."""
-            return content[node.start_byte:node.end_byte]
-        
-        def find_containing_entity(node: Node) -> Optional[CodeEntity]:
-            """Find the entity that contains this node."""
-            for entity in entities:
-                if (entity.file_path == file_path and 
-                    entity.start_line <= node.start_point[0] + 1 <= entity.end_line):
-                    return entity
-            return None
+            return node.text.decode("utf8")
         
         def traverse(node: Node):
-            """Recursively traverse AST and extract relationships."""
-            
-            # Extract CALLS relationships from function calls
-            if node.type == 'call_expression':
-                function_node = None
-                for child in node.children:
-                    if child.type in ['identifier', 'member_expression']:
-                        function_node = child
-                        break
-                
-                if function_node:
-                    called_name = get_text(function_node)
-                    if '.' in called_name:
-                        called_name = called_name.split('.')[-1]
-                    
-                    caller_entity = find_containing_entity(node)
-                    
-                    if caller_entity and called_name in entity_by_name:
-                        called_entity = entity_by_name[called_name]
-                        relationships.append(CodeRelationship(
-                            source_id=caller_entity.id,
-                            target_id=called_entity.id,
-                            relationship_type=RelationshipType.CALLS,
-                            metadata={
-                                'line': node.start_point[0] + 1,
-                                'caller': caller_entity.name,
-                                'callee': called_name
-                            }
-                        ))
-            
-            # Extract EXTENDS relationships from class inheritance
-            elif node.type == 'class_declaration':
+            if node.type == 'class_declaration':
                 class_name = None
                 extends_class = None
                 implements_interfaces = []
@@ -1449,47 +1358,6 @@ class CodeParserService:
                                 }
                             ))
             
-            # Extract IMPORTS relationships
-            elif node.type == 'import_statement':
-                module_name = ""
-                imported_names = []
-                
-                for child in node.children:
-                    if child.type == 'string':
-                        module_name = get_text(child).strip('"\'')
-                    elif child.type == 'import_clause':
-                        for clause_child in child.children:
-                            if clause_child.type == 'identifier':
-                                imported_names.append(get_text(clause_child))
-                            elif clause_child.type == 'named_imports':
-                                for import_child in clause_child.children:
-                                    if import_child.type == 'import_specifier':
-                                        for spec_child in import_child.children:
-                                            if spec_child.type == 'identifier':
-                                                imported_names.append(get_text(spec_child))
-                                                break
-                
-                # Find the FILE entity for this file to use as source
-                file_entity = None
-                for entity in entities:
-                    if entity.entity_type == EntityType.FILE and entity.file_path == file_path:
-                        file_entity = entity
-                        break
-                
-                # Note: Import relationships use special IDs since they reference external modules
-                if file_entity:
-                    for imported_name in imported_names:
-                        relationships.append(CodeRelationship(
-                            source_id=file_entity.id,
-                            target_id=f"external:{imported_name}",
-                            relationship_type=RelationshipType.IMPORTS,
-                            metadata={
-                                'line': node.start_point[0] + 1,
-                                'module': module_name,
-                                'imported': imported_name
-                            }
-                        ))
-            
             # Recursively traverse children
             for child in node.children:
                 traverse(child)
@@ -1510,52 +1378,17 @@ class CodeParserService:
         Extracts CALLS, IMPORTS, EXTENDS, IMPLEMENTS, and USES relationships.
         """
         relationships = []
-        content = tree.text.decode('utf8')
+
         
         # Create entity lookup
         entity_by_name = {e.name: e for e in entities if e.file_path == file_path}
         
         def get_text(node: Node) -> str:
             """Extract text from a node."""
-            return content[node.start_byte:node.end_byte]
-        
-        def find_containing_entity(node: Node) -> Optional[CodeEntity]:
-            """Find the entity that contains this node."""
-            for entity in entities:
-                if (entity.file_path == file_path and 
-                    entity.start_line <= node.start_point[0] + 1 <= entity.end_line):
-                    return entity
-            return None
+            return node.text.decode("utf8")
         
         def traverse(node: Node):
-            """Recursively traverse AST and extract relationships."""
-            
-            # Extract CALLS relationships from method invocations
-            if node.type == 'method_invocation':
-                method_name = None
-                for child in node.children:
-                    if child.type == 'identifier':
-                        method_name = get_text(child)
-                        break
-                
-                if method_name:
-                    caller_entity = find_containing_entity(node)
-                    
-                    if caller_entity and method_name in entity_by_name:
-                        method_entity = entity_by_name[method_name]
-                        relationships.append(CodeRelationship(
-                            source_id=caller_entity.id,
-                            target_id=method_entity.id,
-                            relationship_type=RelationshipType.CALLS,
-                            metadata={
-                                'line': node.start_point[0] + 1,
-                                'caller': caller_entity.name,
-                                'callee': method_name
-                            }
-                        ))
-            
-            # Extract EXTENDS and IMPLEMENTS relationships from class declarations
-            elif node.type == 'class_declaration':
+            if node.type == 'class_declaration':
                 class_name = None
                 extends_class = None
                 implements_interfaces = []
@@ -1603,38 +1436,6 @@ class CodeParserService:
                                     'interface': interface
                                 }
                             ))
-            
-            # Extract IMPORTS relationships
-            elif node.type == 'import_declaration':
-                import_path = ""
-                for child in node.children:
-                    if child.type in ['scoped_identifier', 'identifier']:
-                        import_path = get_text(child)
-                        break
-                
-                if import_path:
-                    # Extract the class name from the import path
-                    imported_name = import_path.split('.')[-1]
-                    
-                    # Find the FILE entity for this file to use as source
-                    file_entity = None
-                    for entity in entities:
-                        if entity.entity_type == EntityType.FILE and entity.file_path == file_path:
-                            file_entity = entity
-                            break
-                    
-                    # Note: Import relationships use special IDs since they reference external modules
-                    if file_entity:
-                        relationships.append(CodeRelationship(
-                            source_id=file_entity.id,
-                            target_id=f"external:{imported_name}",
-                            relationship_type=RelationshipType.IMPORTS,
-                            metadata={
-                                'line': node.start_point[0] + 1,
-                                'import_path': import_path,
-                                'imported': imported_name
-                            }
-                        ))
             
             # Recursively traverse children
             for child in node.children:

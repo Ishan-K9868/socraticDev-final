@@ -29,6 +29,7 @@ def mock_collection():
     """Create a mock Chroma collection."""
     collection = Mock()
     collection.name = "project_test_embeddings"
+    collection.metadata = {"hnsw:space": "cosine"}
     collection.count = Mock(return_value=0)
     return collection
 
@@ -688,3 +689,17 @@ class TestGlobalServiceInstance:
             # Should create new instance
             new_service = get_vector_service()
             assert new_service is not service
+
+
+
+def test_default_chroma_metric_keeps_distant_neighbors(vector_service, mock_collection, sample_embedding):
+    mock_collection.metadata = {"project_id": "sample"}
+    vector_service.chroma_manager.collection_exists.return_value = True
+    vector_service.chroma_manager.get_collection.return_value = mock_collection
+    mock_collection.query.return_value = {
+        "ids": [["near", "far"]],
+        "distances": [[0.0, 24.0]],
+        "metadatas": [[{}, {}]],
+    }
+    result = vector_service.semantic_search(sample_embedding, ["sample"], similarity_threshold=0)
+    assert [row["similarity"] for row in result] == [1.0, 0.04]

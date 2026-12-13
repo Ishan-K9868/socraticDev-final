@@ -27,7 +27,7 @@
 ## Project Overview
 SocraticDev is a full-stack learning workspace for developers that combines:
 - Socratic and build-oriented AI chat.
-- Project upload + GraphRAG-style structural/semantic retrieval.
+- [Codebase Explorer](backend/EXPLORER.md) for repository uploads, dependency maps, impact analysis and Arena source navigation.
 - Interactive Dojo challenge modes.
 - Deterministic Python visualizer (call graph + execution trace).
 - Spaced repetition flashcards (SM-2), analytics, and gamification.
@@ -43,14 +43,29 @@ Core goals:
 - Provide a closed loop: ask -> practice -> visualize -> review -> track.
 
 ## Quick Start
-See [AI Interview Arena setup and grading](backend/ARENA.md) for the optional sandbox images, worker and Gemini configuration.
+
+### Codebase Explorer with local AI search
+
+From the repository root, run Docker Compose v2 with Linux containers.
+
+```sh
+docker compose up -d --build
+```
+
+Open [SocraticDev](http://localhost:5173/app). Choose **Project**, import a folder, ZIP or public GitHub URL, then open **Graph → Search code**. Ask “Where are uploads validated?” or enter an identifier. Select a file and choose **Find similar files** to explore related implementations.
+
+The first start downloads [EmbeddingGemma](https://ollama.com/library/embeddinggemma) into a persistent Docker volume. If the Ollama registry is unavailable, the installer checks the SHA-256 digest of a pinned [Docker Hub Q8_0 model](https://hub.docker.com/r/ai/embeddinggemma) before importing it. Review the [Gemma terms](https://ai.google.dev/gemma/terms). No API key or GPU is required for search. Indexing runs on the machine hosting Docker. Imports, dependency maps and keyword search stay usable during download or model outages. See [search, storage and troubleshooting](backend/EXPLORER.md).
+
+Set `SOCRATIC_PORT` to choose a different localhost port. Stop with `docker compose down` to preserve your volumes. Use this stack on a trusted personal machine. Its only published port is the loopback web UI. It does not include production authentication or a public sandbox. The graph in **Arena** works with saved drafts. Running untrusted submissions and using generative chat require the [separate Arena setup](backend/ARENA.md). The stack does not mount the host Docker socket.
+
+### Development without the root Compose stack
 
 ### Prerequisites
 - Python `3.11+`
 - Node.js `20+`
 - Docker + Docker Compose
 
-### Fastest local startup (Windows)
+### Development startup (Windows)
 ```powershell
 .\start.bat
 ```
@@ -132,7 +147,7 @@ Frontend (`frontend/.env.local` from `frontend/.env.example`):
 - Redis `5.0.1`
 - Celery `5.3.4` + RabbitMQ (broker)
 - Tree-sitter parsers (Python/JS/TS/Java)
-- Bedrock/Nova embedding service path (provider-backed embeddings)
+- Ollama EmbeddingGemma with 768-dimensional vectors and SQLite FTS5
 
 ### Infra & deployment clues
 - Docker / Docker Compose (`backend/docker-compose.yml`, `backend/docker-compose.prod.yml`)
@@ -167,16 +182,16 @@ flowchart TB
     subgraph BL[Business Logic Layer]
       UPLOAD[UploadService + upload_tasks]
       PARSER[CodeParserService]
-      QUERY[QueryService + ContextRetriever]
+      QUERY[QueryService + CodeIndex]
       VIS[VisualizerAIService deterministic]
       GRAPH[GraphService]
-      VECTOR[VectorService]
+      VECTOR[CodeIndex + Ollama]
       ANALYTICS[Client-side Analytics/SRS/Gamification]
     end
 
     subgraph DATA[Data Layer]
       NEO4J[(Neo4j)]
-      CHROMA[(Chroma)]
+      SEARCH[(SQLite FTS5 + vectors)]
       REDIS[(Redis Cache)]
       RABBIT[(RabbitMQ)]
       SESSION[(./upload_sessions JSON)]
@@ -199,11 +214,11 @@ flowchart TB
     QUERY --> VECTOR
     QUERY --> REDIS
     GRAPH --> NEO4J
-    VECTOR --> CHROMA
+    VECTOR --> SEARCH
     UPLOAD --> SESSION
     ANALYTICS --> LOCAL
 ```
-This architecture reflects the shipped split between browser-driven experience and FastAPI-backed project intelligence. Upload and parsing are asynchronous-capable through Celery, while query/visualizer flows are synchronous API calls. LocalStorage is used for user-side analytics, SRS, and personalization state, while project graph/vector state lives in Neo4j/Chroma. External health-data integrations (FHIR/HealthLake/ABDM) are not present in this repository.
+This architecture reflects the shipped split between browser-driven experience and FastAPI-backed project intelligence. Upload and parsing are asynchronous-capable through Celery, while query/visualizer flows are synchronous API calls. LocalStorage is used for user-side analytics, SRS, and personalization state, while project graph/vector state lives in Neo4j/SQLite. External health-data integrations (FHIR/HealthLake/ABDM) are not present in this repository.
 
 Caption: Layered architecture from UI to storage with queue/cache boundaries.
 Alt text: Multi-layer system diagram showing React frontend, FastAPI backend, services, and databases with data flow arrows.
@@ -215,7 +230,7 @@ flowchart LR
     V1 --> API[FastAPI validation + Pydantic models]
     API --> V2[Request ID + structured errors]
     V2 --> P1[Project processing]
-    P1 --> D1[(Neo4j/Chroma/Redis)]
+    P1 --> D1[(Neo4j/SQLite/Redis)]
     P1 --> S1[(upload_sessions JSON)]
     API --> E1[Execution policy gate]
     E1 -->|allowed| EXE[Deterministic subprocess trace]
@@ -273,14 +288,14 @@ flowchart TB
     API --> VAL[Pydantic validation + limits]
     VAL --> UQ{Request Type}
     UQ -->|Upload| TASK[Celery task or local fallback thread]
-    UQ -->|Query| QRY[QueryService + ContextRetriever]
+    UQ -->|Query| QRY[QueryService + CodeIndex]
     UQ -->|Visualization Graph| GV[QueryService graph mode]
     UQ -->|Visualization Execution| XV[Visualizer deterministic subprocess]
 
     TASK --> PARSE[Tree-sitter parser]
     PARSE --> GRAPH[(Neo4j)]
-    PARSE --> EMBED[Amazon Bedrock Nova embeddings]
-    EMBED --> VDB[(Chroma)]
+    PARSE --> EMBED[Local EmbeddingGemma]
+    EMBED --> VDB[(SQLite FTS5 + vectors)]
     QRY --> GRAPH
     QRY --> VDB
     QRY --> CACHE[(Redis)]
@@ -304,8 +319,8 @@ flowchart LR
     subgraph OfflineOrBatch[Offline / Batch-like]
       SRC[Uploaded code files] --> PARSE[AST + entity extraction]
       PARSE --> FEAT[Feature text chunks]
-      FEAT --> EMB[Amazon Bedrock Nova embedding model]
-      EMB --> CH[(Chroma vector index)]
+      FEAT --> EMB[Local EmbeddingGemma]
+      EMB --> CH[(SQLite FTS5 + vectors)]
       PARSE --> G[(Neo4j code graph)]
     end
 
@@ -333,7 +348,7 @@ flowchart LR
     T2[Zustand persist] --> C2[Simple global state + local persistence] --> O2[Cross-page continuity]
     T3[FastAPI + Pydantic] --> C3[Typed contracts + auto docs] --> O3[Faster API iteration]
     T4[Neo4j] --> C4[Graph traversals for code relationships] --> O4[Dependency and impact views]
-    T5[Chroma + embeddings] --> C5[Semantic code retrieval] --> O5[Context-aware assistance]
+    T5[FTS5 + local embeddings] --> C5[Semantic code retrieval] --> O5[Context-aware assistance]
     T6[Celery + RabbitMQ] --> C6[Async upload processing] --> O6[Non-blocking ingestion]
     T7[Tree-sitter] --> C7[Deterministic multi-language parsing] --> O7[Reliable entity extraction]
     T8[Deterministic visualizer engine] --> C8[Traceable call/execution analysis] --> O8[Trustworthy step-by-step behavior]
@@ -428,10 +443,11 @@ Where exact internals cannot be fully inferred without runtime interaction, entr
 | `backend/src/main.py` | FastAPI app entry, middleware, router mounting | settings/env | app lifespan + middleware chain | `app`, handlers | FastAPI | `uvicorn src.main:app` | `test_api.py` | Request-bound |
 | `backend/src/api/upload.py` | Upload endpoints (file/GitHub/status) | multipart form + path params | per-request stateless | `upload_project`, `upload_from_github`, `get_upload_status` | UploadService | `/api/upload/*` | `test_api.py`, task tests | Upload-size/data-bound |
 | `backend/src/services/upload_service.py` | Session management + celery/local fallback + Git clone flow | file tuples/repo URL/user id | file-backed sessions + background thread | `UploadService`, `get_upload_service` | filesystem, git, threading | called by upload API | `test_upload_tasks.py` | O(files) collection and dispatch |
-| `backend/src/tasks/upload_tasks.py` | Async parse->graph->embedding->vector pipeline | celery task args | worker lifecycle | `process_project_upload` + async impl | Celery, parser, graph/vector services | queued from upload service | `test_upload_tasks.py` | O(files + entities + embeddings) |
+| `backend/src/tasks/upload_tasks.py` | Parse source, persist graph and queue local indexing | celery task args | worker lifecycle | `process_project_upload` + async impl | Celery, parser, graph/vector services | queued from upload service | `test_upload_tasks.py` | O(files + entities + embeddings) |
 | `backend/src/services/query_service.py` | Cross-store query orchestration + graph visualization shaping | function/query/project filters | optional cache branch | `QueryService`, `GraphFilters` | GraphService, VectorService, Redis | query/visualization routes | `test_query_service.py` | Graph traversal + vector search |
 | `backend/src/services/graph_service.py` | Neo4j persistence and graph traversals | entities/relationships/project IDs | manager-backed async sessions | `GraphService` | Neo4j driver | upload/query/project workflows | `test_graph_service.py` | Traversal O(V+E) typical |
-| `backend/src/services/vector_service.py` | Chroma persistence and semantic retrieval | embeddings + metadata | singleton manager access | `VectorService` | Chroma | upload/query workflows | `test_vector_service.py` + integration | search vendor-dependent |
+| `backend/src/services/code_index.py` | Local hybrid retrieval | Source files and symbol locations | API worker | `CodeIndex` | SQLite and Ollama | Explorer and Arena | `test_code_index.py` | CPU and storage limits |
+| `backend/src/services/vector_service.py` | Chroma persistence and semantic retrieval | embeddings + metadata | singleton manager access | `VectorService` | Chroma | legacy collections | `test_vector_service.py` + integration | search vendor-dependent |
 | `backend/src/services/visualizer_ai_service.py` | Deterministic Python call graph/execution trace engine | mode/code/lang/limits | subprocess trace runner | `VisualizerAIService` | `ast`, subprocess | `/api/visualization/analyze` | manual-review | O(AST) for graph; O(steps) for trace |
 
 ### Complete source module register (all `frontend/src` and `backend/src` files)
@@ -632,6 +648,9 @@ Auth requirements:
 | POST | `/api/query/callers` | Find callers | none |
 | POST | `/api/query/dependencies` | Find dependencies | none |
 | POST | `/api/query/impact` | Impact analysis | none |
+| GET | `/api/query/index/{project}` | project ID | progress and availability | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
+| POST | `/api/query/index/{project}/retry` | project ID | refreshed status | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
+| POST | `/api/query/discover/{project}` | query or path | ranked file spans | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
 | POST | `/api/query/search` | Semantic search | none |
 | POST | `/api/query/context` | Retrieve LLM context | none |
 | GET | `/api/projects/` | List projects | none |
@@ -649,18 +668,21 @@ Auth requirements:
 | GET | `/health/` | none | `{status,version,environment,timestamp}` | none | `curl http://localhost:8002/health/` | none |
 | GET | `/health/detailed` | none | `{status,version,services:{neo4j,redis,chroma}}` | none | `curl http://localhost:8002/health/detailed` | none |
 | GET | `/health/metrics` | none | `{cache?,timestamp,error?}` | none | `curl http://localhost:8002/health/metrics` | none |
-| POST | `/api/upload/project` | `multipart: project_name,user_id?,files[]` | `UploadResponse` | none | `curl -X POST .../api/upload/project -F project_name=x -F files=@f.py` | internal only (upload -> parser -> Amazon Bedrock Nova embeddings -> Neo4j/Chroma) |
+| POST | `/api/upload/project` | `multipart: project_name,user_id?,files[]` | `UploadResponse` | none | `curl -X POST .../api/upload/project -F project_name=x -F files=@f.py` | internal only (upload -> parser -> Local EmbeddingGemma -> Neo4j/SQLite) |
 | POST | `/api/upload/github` | `multipart: project_name,github_url,user_id?,branch?` | `UploadResponse` | none | `curl -X POST .../api/upload/github -F project_name=x -F github_url=https://github.com/org/repo` | internal only |
 | GET | `/api/upload/status/{session_id}` | `path: session_id` | `UploadStatusResponse` | none | `curl .../api/upload/status/session_x` | none |
 | POST | `/api/query/callers` | `{function_id,project_id}` | serialized `QueryResult` | none | `curl -X POST .../api/query/callers -d '{...}'` | internal graph/vector services only |
 | POST | `/api/query/dependencies` | `{function_id,project_id}` | serialized `QueryResult` | none | `curl -X POST .../api/query/dependencies -d '{...}'` | internal only |
 | POST | `/api/query/impact` | `{function_id,project_id,max_depth?}` | serialized `ImpactResult` | none | `curl -X POST .../api/query/impact -d '{...}'` | internal only |
-| POST | `/api/query/search` | `{query,project_ids[],top_k?}` | `{results,count}` | none | `curl -X POST .../api/query/search -d '{...}'` | internal only |
-| POST | `/api/query/context` | `{query,project_id,token_budget?,manual_entity_ids?}` | `ContextRetriever` payload | none | `curl -X POST .../api/query/context -d '{...}'` | internal only |
+| GET | `/api/query/index/{project}` | project ID | progress and availability | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
+| POST | `/api/query/index/{project}/retry` | project ID | refreshed status | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
+| POST | `/api/query/discover/{project}` | query or path | ranked file spans | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
+| POST | `/api/query/search` | `{query,project_ids[],top_k?}` | `{results,count}` | X-Preview-Token | `curl -X POST .../api/query/search -d '{...}'` | internal only |
+| POST | `/api/query/context` | `{query,project_id,token_budget?,manual_entity_ids?}` | context, entities, token usage | X-Preview-Token | `curl -X POST .../api/query/context -d '{...}'` | internal only |
 | GET | `/api/projects/` | none | `ProjectResponse[]` | none | `curl .../api/projects/` | none |
 | GET | `/api/projects/{project_id}` | `path: project_id` | `ProjectResponse` | none | `curl .../api/projects/proj_x` | none |
-| PUT | `/api/projects/{project_id}` | `{changed_files[],deleted_files[]}` | `{message,stats}` | none | `curl -X PUT .../api/projects/proj_x -d '{...}'` | none |
-| DELETE | `/api/projects/{project_id}` | `path: project_id` | `{message,stats}` | none | `curl -X DELETE .../api/projects/proj_x` | none |
+| PUT | `/api/projects/{project_id}` | `{changed_files[],deleted_files[]}` | `{message,stats}` | X-Preview-Token | `curl -X PUT .../api/projects/proj_x -d '{...}'` | none |
+| DELETE | `/api/projects/{project_id}` | `path: project_id` | `{message,stats}` | X-Preview-Token | `curl -X DELETE .../api/projects/proj_x` | none |
 | POST | `/api/visualization/graph` | `{project_id,...filters}` | `{nodes,edges,stats,coverage}` | none | `curl -X POST .../api/visualization/graph -d '{...}'` | internal only |
 | POST | `/api/visualization/analyze` | `{mode,code,language,max_steps?,timeout_ms?,allow_execution?}` | graph/execution payload + `meta` | none | `curl -X POST .../api/visualization/analyze -d '{...}'` | internal deterministic engine; no FHIR/HealthLake/ABDM |
 
@@ -781,7 +803,7 @@ flowchart LR
     CHAT --> NOVA[Frontend Amazon Bedrock Nova service]
     PROJECT --> API[graphrag-api client]
     API --> BACKEND[FastAPI]
-    BACKEND --> DB[(Neo4j/Chroma/Redis)]
+    BACKEND --> DB[(Neo4j/SQLite/Redis)]
     SRS[SRS hook] --> LS[(localStorage)]
     ANALYTICS[Analytics hook] --> LS
     GAMI[Gamification hook] --> ANALYTICS
@@ -791,8 +813,8 @@ Frontend keeps most UX state in Zustand + feature hooks. Project graph/context c
 ## AI/ML Section
 ### What is implemented
 - Embeddings pipeline:
-  - Provider embedding client generates vectors for retrieval.
-  - Embeddings stored in Chroma via `vector_service.py`.
+  - Ollama encodes source passages and search queries with EmbeddingGemma.
+  - `code_index.py` stores normalized vectors and keyword chunks in SQLite. Chroma is a legacy service.
 - Semantic retrieval:
   - QueryService merges vector similarity + graph lookups.
 - Generative chat/cards:

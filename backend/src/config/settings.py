@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     max_file_size_mb: int = 100
     upload_temp_dir: str = "./uploads"
     
+    upload_local_only: bool = False
+    ollama_url: str = "http://127.0.0.1:11434"
+
     # Processing settings
     parsing_batch_size: int = 100
     embedding_batch_size: int = 50

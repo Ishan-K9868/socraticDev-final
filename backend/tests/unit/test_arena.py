@@ -126,6 +126,10 @@ def test_attempt_state_machine(client, device, monkeypatch):
     assert s["deadline"] - s["started"] == 3600 and not s["challenge"]["hint"]
     assert client.get(path, headers={"X-Arena-Key": secrets.token_hex(32)}).status_code == 404
     assert client.get(path).status_code == 422
+    graph = client.get(path + "/graph", headers=device)
+    assert graph.status_code == 200
+    assert any(e["type"] == "CALLS" for e in graph.json()["edges"])
+    assert client.get(path + "/graph", headers={"X-Arena-Key": secrets.token_hex(32)}).status_code == 404
     payload = dict(revision=0, draft=s["draft"])
     assert client.put(path, headers=device, json=payload).json() == {"revision": 1}
     assert client.put(path, headers=device, json=payload).status_code == 409

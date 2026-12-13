@@ -43,7 +43,7 @@ export function isBackendSupportedUploadFile(rawPath: string): boolean {
     const normalized = (rawPath || '').replace(/\\/g, '/');
     const fileName = normalized.split('/').pop() || '';
     const ext = fileName.split('.').pop()?.toLowerCase() || '';
-    return BACKEND_SUPPORTED_UPLOAD_EXTENSIONS.has(ext);
+    return ['tsconfig.json', 'jsconfig.json'].includes(fileName) || BACKEND_SUPPORTED_UPLOAD_EXTENSIONS.has(ext);
 }
 
 // Get language from file extension

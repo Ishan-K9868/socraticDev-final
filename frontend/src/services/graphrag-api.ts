@@ -1,7 +1,7 @@
 import axios, { AxiosInstance, AxiosError } from 'axios';
 
 // API Configuration
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8002';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 const MAX_RETRIES = 3;
 const RETRY_DELAY = 1000; // ms
 
@@ -286,10 +286,10 @@ class GraphRAGAPIClient {
   }
 
   // Upload endpoints
-  async uploadProject(request: UploadProjectRequest): Promise<{ session_id: string; project_id: string }> {
+  async uploadProject(request: UploadProjectRequest): Promise<{ session_id: string; project_id: string; preview_token:string }> {
     const formData = new FormData();
     request.files.forEach((file) => {
-      formData.append('files', file);
+      formData.append('files', file, file.webkitRelativePath?.replace(/^[^/]+\//, '') || file.name);
     });
     formData.append('project_name', request.projectName);
 
@@ -301,7 +301,7 @@ class GraphRAGAPIClient {
     return response.data;
   }
 
-  async uploadFromGithub(request: UploadGithubRequest): Promise<{ session_id: string; project_id: string }> {
+  async uploadFromGithub(request: UploadGithubRequest): Promise<{ session_id: string; project_id: string; preview_token:string }> {
     const formData = new FormData();
     formData.append('github_url', request.githubUrl);
     formData.append('project_name', request.projectName);
@@ -309,6 +309,13 @@ class GraphRAGAPIClient {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
+    });
+    return response.data;
+  }
+
+  async getProjectSource(projectId:string,path:string,token:string):Promise<string> {
+    const response=await this.client.get<string>('/api/upload/source/'+encodeURIComponent(projectId),{
+      headers:{'X-Preview-Token':token}, params:{path},responseType:'text',transformResponse:[data=>data]
     });
     return response.data;
   }
@@ -335,12 +342,18 @@ class GraphRAGAPIClient {
   }
 
   async semanticSearch(request: SemanticSearchRequest): Promise<Entity[]> {
-    const response = await this.client.post('/api/query/search', request);
-    return response.data;
+    const response = await this.client.post('/api/query/search', {
+      project_ids: [request.project_id], query: request.query, top_k: request.limit
+    }, { headers: { 'X-Preview-Token': sessionStorage.getItem('preview:'+request.project_id) || '' } });
+    return response.data.results.map(({entity, similarity}: {
+      entity: Entity & {entity_type:string;body?:string}; similarity:number
+    }) => ({...entity, type:entity.entity_type, code:entity.body, similarity_score:similarity}));
   }
 
   async retrieveContext(request: ContextRetrievalRequest): Promise<ContextResponse> {
-    const response = await this.client.post('/api/query/context', request);
+    const response = await this.client.post('/api/query/context', request, {
+      headers: { 'X-Preview-Token': sessionStorage.getItem('preview:'+request.project_id) || '' }
+    });
     return response.data;
   }
 
@@ -356,12 +369,16 @@ class GraphRAGAPIClient {
   }
 
   async updateProject(projectId: string, data: Partial<Project>): Promise<Project> {
-    const response = await this.client.put(`/api/projects/${projectId}`, data);
+    const response = await this.client.put(`/api/projects/${projectId}`, data, {
+      headers: { 'X-Preview-Token': sessionStorage.getItem('preview:'+projectId) || '' }
+    });
     return response.data;
   }
 
   async deleteProject(projectId: string): Promise<void> {
-    await this.client.delete(`/api/projects/${projectId}`);
+    await this.client.delete(`/api/projects/${projectId}`, {
+      headers: { 'X-Preview-Token': sessionStorage.getItem('preview:'+projectId) || '' }
+    });
   }
 
   // Visualization endpoints

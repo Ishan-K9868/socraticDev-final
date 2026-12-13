@@ -1,0 +1,23 @@
+# Optional override for development networks that use a private TLS root.
+# Supply a public CA certificate bundle in PEM format, never a private key.
+services:
+  web:
+    build:
+      secrets: [ca]
+  api:
+    build:
+      secrets: [ca]
+    secrets: [ca]
+    environment:
+      GIT_SSL_CAINFO: /run/secrets/ca
+  model-init:
+    secrets: [ca]
+    environment:
+      SSL_CERT_FILE: /run/secrets/ca
+  ollama:
+    secrets: [ca]
+    environment:
+      SSL_CERT_FILE: /run/secrets/ca
+secrets:
+  ca:
+    file: ${SOCRATIC_CA_BUNDLE:?Set SOCRATIC_CA_BUNDLE to a trusted PEM bundle}

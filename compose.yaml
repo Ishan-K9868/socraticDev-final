@@ -1,0 +1,88 @@
+name: socraticdev-local
+services:
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${SOCRATIC_PORT:-5173}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+  api:
+    build: ./backend
+    environment:
+      NO_PROXY: localhost,127.0.0.1,neo4j,redis,postgres,chroma,ollama
+      NEO4J_URI: bolt://neo4j:7687
+      REDIS_HOST: redis
+      POSTGRES_HOST: postgres
+      CHROMA_HOST: chroma
+      CHROMA_PORT: 8000
+      UPLOAD_LOCAL_ONLY: "true"
+      OLLAMA_URL: http://ollama:11434
+      ANONYMIZED_TELEMETRY: "False"
+    volumes:
+      - sessions:/app/upload_sessions
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_started
+      chroma:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 4s
+      timeout: 3s
+      retries: 20
+  neo4j:
+    image: neo4j:5.13
+    environment:
+      NEO4J_AUTH: neo4j/password
+      NEO4J_server_memory_heap_max__size: 1G
+      NEO4J_server_memory_pagecache_size: 512M
+    volumes:
+      - graph:/data
+    healthcheck:
+      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "password", "RETURN 1"]
+      interval: 8s
+      timeout: 10s
+      retries: 15
+  redis:
+    image: redis:7-alpine
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: chroma
+    volumes:
+      - attempts:/var/lib/postgresql/data
+  chroma:
+    image: chromadb/chroma:0.4.15
+    environment:
+      ANONYMIZED_TELEMETRY: "FALSE"
+      IS_PERSISTENT: "TRUE"
+    volumes:
+      - legacy:/chroma/chroma
+  ollama:
+    image: ollama/ollama:0.12.11
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: 1
+      NO_PROXY: "localhost,127.0.0.1,0.0.0.0,ollama"
+    volumes:
+      - models:/root/.ollama
+  model-init:
+    image: python:3.12-slim
+    depends_on: [ollama]
+    volumes:
+      - ./deploy/install_model.py:/setup/install_model.py:ro
+    working_dir: /setup
+    command: ["python", "-B", "install_model.py"]
+
+volumes:
+  sessions:
+  graph:
+  attempts:
+  legacy:
+  models:

@@ -1,6 +1,10 @@
 """Upload API endpoints."""
 
-from fastapi import APIRouter, UploadFile, File, HTTPException, Form
+from ..utils.errors import InvalidRequestError, FileSizeExceededError
+import secrets
+from ..services import source_preview
+from ..services.upload_service import SESSION_STORAGE_DIR
+from fastapi import Header, Response, APIRouter, UploadFile, File, HTTPException, Form
 from typing import List, Dict
 from pydantic import BaseModel, Field
 
@@ -14,6 +18,7 @@ class UploadResponse(BaseModel):
     project_id: str
     status: str
     message: str
+    preview_token: str = ""
 
 
 class UploadStatusResponse(BaseModel):
@@ -28,7 +33,7 @@ class UploadStatusResponse(BaseModel):
 
 
 @router.post("/project", response_model=UploadResponse)
-async def upload_project(
+def upload_project(
     project_name: str = Form(...),
     files: List[UploadFile] = File(...),
     user_id: str = Form("default_user")
@@ -38,18 +43,23 @@ async def upload_project(
     
     try:
         # Create upload session
+        token = secrets.token_urlsafe(32)
         session = upload_service.upload_project(
             project_name=project_name,
+            preview_token=token,
             files=files,
             user_id=user_id
         )
         
         return UploadResponse(
+            preview_token=token,
             session_id=session.session_id,
             project_id=session.project_id,
             status=session.status,
             message=f"Upload initiated for project: {project_name}"
         )
+    except (InvalidRequestError, FileSizeExceededError):
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -65,14 +75,17 @@ async def upload_from_github(
     upload_service = get_upload_service()
     
     try:
+        token = secrets.token_urlsafe(32)
         session = upload_service.upload_from_github(
             project_name=project_name,
+            preview_token=token,
             github_url=github_url,
             user_id=user_id,
             branch=branch,
         )
         
         return UploadResponse(
+            preview_token=token,
             session_id=session.session_id,
             project_id=session.project_id,
             status=session.status,
@@ -110,3 +123,13 @@ async def get_upload_status(session_id: str):
         error_detail = f"{str(e)}\n{traceback.format_exc()}"
         print(f"ERROR in get_upload_status: {error_detail}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/source/{project_id}")
+def preview_file(project_id: str, path: str, x_preview_token: str = Header(default="")):
+    source = source_preview.read(SESSION_STORAGE_DIR, project_id, x_preview_token, path)
+    if source is None:
+        raise HTTPException(404, "Source preview expired, unavailable or over 512 KiB.")
+    return Response(source, media_type="text/plain", headers={
+        "Cache-Control":"private, no-store", "X-Content-Type-Options":"nosniff"
+    })

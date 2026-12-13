@@ -38,6 +38,7 @@ def mock_driver():
 def mock_session():
     """Create a mock Neo4j session."""
     session = MagicMock()
+    session.__aenter__.return_value = session
     session.close = AsyncMock()
     session.run = AsyncMock()
     session.begin_transaction = AsyncMock()

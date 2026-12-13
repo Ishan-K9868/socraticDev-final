@@ -4,6 +4,12 @@ import path from 'path';
 
 export default defineConfig({
     plugins: [react()],
+    optimizeDeps: {
+        include: [
+            '@dagrejs/dagre', 'graphology', 'graphology-communities-louvain',
+            'monaco-editor/esm/vs/basic-languages/*/*.contribution.js',
+        ],
+    },
     resolve: {
         alias: {
             '@': path.resolve(__dirname, './src'),
@@ -11,7 +17,7 @@ export default defineConfig({
     },
     server: {
         port: 5173,
-        proxy: { "/api/arena": "http://127.0.0.1:8002" },
+        proxy: { "/api": process.env.GRAPH_API_TARGET || "http://127.0.0.1:8002" },
         host: true,
     },
     build: {

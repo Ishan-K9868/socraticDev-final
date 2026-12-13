@@ -7,9 +7,9 @@ Requires Chroma to be running (via docker-compose).
 import pytest
 from typing import List
 
-from backend.src.services.vector_service import VectorService
-from backend.src.services.chroma_manager import ChromaConnectionManager
-from backend.src.utils.errors import DatabaseQueryError
+from src.services.vector_service import VectorService
+from src.services.chroma_manager import ChromaConnectionManager
+from src.utils.errors import DatabaseQueryError
 
 
 @pytest.fixture(scope="module")

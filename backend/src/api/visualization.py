@@ -2,7 +2,7 @@
 
 import logging
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
 
 from ..services.query_service import get_query_service, GraphFilters
@@ -23,8 +23,8 @@ class GraphVisualizationRequest(BaseModel):
     view_mode: Literal["file", "symbol"] = settings.graph_view_mode_default
     include_external: bool = settings.graph_include_external_default
     include_isolated: bool = settings.graph_include_isolated_default
-    max_nodes: int = 500
-    max_edges: int = 2000
+    max_nodes: int = Field(500, ge=1, le=20000)
+    max_edges: int = Field(2000, ge=1, le=60000)
 
 
 class VisualizerAnalyzeRequest(BaseModel):
