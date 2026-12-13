@@ -59,8 +59,9 @@ The [identity setup](BOOTSTRAP.md#identity-setup) is the same in both modes.
    This checks local parsing and does not prove that Oracle accepts the key.
    For one authenticated test after verifying pricing, set the repository variable
    `OCI_WATCH_ENABLED` to `manual` and run with only **Query OCI** selected.
-   This mode requests one 2 OCPU report, without fallback, issue creation or
-   scheduled polling. Remove the variable to disable live checks.
+   This requests one 2 OCPU / 12 GB report. Also select **Also check 1 OCPU**
+   to try 1 OCPU / 6 GB only if Oracle reports the larger size is full.
+   Manual mode never creates issues, schedules polling or launches a VM. Remove the variable to disable live checks.
 
 3. Make sure Issues and GitHub mention notifications are enabled. In the
    [Variables tab](https://github.com/Ishan-K9868/socraticDev-final/settings/variables/actions)

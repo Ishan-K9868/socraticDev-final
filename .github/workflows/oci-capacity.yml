@@ -11,7 +11,12 @@ on:
         required: false
         default: false
       live:
-        description: Query OCI (manual for one report, true for alerts and polling)
+        description: Query OCI (manual for a single run, true for alerts and polling)
+        type: boolean
+        required: false
+        default: false
+      fallback:
+        description: Also check 1 OCPU / 6 GB if 2 OCPUs / 12 GB is full (manual live only)
         type: boolean
         required: false
         default: false
@@ -45,6 +50,7 @@ jobs:
         run: node --test deploy/oci-watch/check.test.mjs
       - name: Check manual mode and owner
         if: >-
+          (inputs.fallback && (!inputs.live || vars.OCI_WATCH_ENABLED != 'manual')) ||
           (inputs.validate || inputs.live) &&
           (github.actor != github.repository_owner || github.triggering_actor != github.repository_owner ||
            (inputs.live && (inputs.validate || (vars.OCI_WATCH_ENABLED != 'true' && vars.OCI_WATCH_ENABLED != 'manual'))))
@@ -65,7 +71,7 @@ jobs:
           console.log('Monitoring secrets parsed. Oracle was not contacted.');
           JS
       - name: Check Mumbai 2 OCPU capacity once without alerting
-        if: inputs.live && vars.OCI_WATCH_ENABLED == 'manual'
+        if: inputs.live && !inputs.fallback && vars.OCI_WATCH_ENABLED == 'manual'
         env: *watch_secrets
         run: node deploy/oci-watch/check.mjs --once
       - name: Pause while an alert is open
@@ -84,11 +90,20 @@ jobs:
           fi
       - name: Request capacity reports only
         id: check
-        if: steps.gate.outputs.poll == 'true'
+        if: steps.gate.outputs.poll == 'true' || (inputs.live && inputs.fallback && vars.OCI_WATCH_ENABLED == 'manual')
         env: *watch_secrets
         run: node deploy/oci-watch/check.mjs
+      - name: Mumbai 2 OCPUs available
+        if: steps.check.outputs.cpus == '2'
+        run: echo "2 OCPUs / 12 GB available. No VM launched."
+      - name: Mumbai 2 OCPUs full, 1 OCPU available
+        if: steps.check.outputs.cpus == '1'
+        run: echo "1 OCPU / 6 GB available. No VM launched."
+      - name: Mumbai both sizes out of capacity
+        if: steps.check.outputs.cpus == '0'
+        run: echo "Neither size available."
       - name: Notify repository owner
-        if: steps.check.outputs.cpus == '1' || steps.check.outputs.cpus == '2'
+        if: steps.gate.outputs.poll == 'true' && (steps.check.outputs.cpus == '1' || steps.check.outputs.cpus == '2')
         env:
           GH_TOKEN: ${{ github.token }}
           CPUS: ${{ steps.check.outputs.cpus }}
