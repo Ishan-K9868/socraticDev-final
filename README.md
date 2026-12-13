@@ -854,6 +854,8 @@ cd backend && pytest
 - Current quality gates are lint/build and manual verification.
 
 ## Build & Deployment
+[Optional Mumbai A1 capacity monitor](deploy/oci-watch/README.md) — disabled by default, with offline tests and GitHub issue alerts.
+
 ### Build
 ```bash
 cd frontend && npm run build
