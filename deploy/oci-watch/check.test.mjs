@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, verify } from 'node:crypto';
-import { check } from './check.mjs';
+import { check, checkOnce } from './check.mjs';
 
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const env = {
@@ -89,5 +89,18 @@ test('no retry, fallback or logging of provider data on failures', async () => {
       return response(body);
     }), error => !error.message.includes('private detail'));
     assert.equal(calls, 1);
+  }
+});
+
+test('one-time check never falls back, retries or launches', async () => {
+  for (const status of [full, 'AVAILABLE']) {
+    const calls = [];
+    const available = await checkOnce(env, async (url, opts) => {
+      calls.push([url, JSON.parse(opts.body).shapeAvailabilities[0].instanceShapeConfig]);
+      return Response.json(report(opts.body, status));
+    });
+    assert.equal(available, status === 'AVAILABLE');
+    assert.deepEqual(calls, [['https://iaas.ap-mumbai-1.oraclecloud.com/20160918/computeCapacityReports',
+      { ocpus: 2, memoryInGBs: 12 }]]);
   }
 });

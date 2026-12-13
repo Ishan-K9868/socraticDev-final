@@ -5,8 +5,13 @@ on:
     - cron: '13,43 * * * *'
   workflow_dispatch:
     inputs:
+      validate:
+        description: Validate secret formats offline without calling Oracle
+        type: boolean
+        required: false
+        default: false
       live:
-        description: Check OCI and notify if available (requires OCI_WATCH_ENABLED)
+        description: Query OCI (manual for one report, true for alerts and polling)
         type: boolean
         required: false
         default: false
@@ -38,14 +43,34 @@ jobs:
           sparse-checkout: deploy/oci-watch
       - name: Test with synthetic data and ephemeral keys
         run: node --test deploy/oci-watch/check.test.mjs
-      - name: Require opt-in for live runs
-        if: inputs.live && vars.OCI_WATCH_ENABLED != 'true'
+      - name: Check manual mode and owner
+        if: >-
+          (inputs.validate || inputs.live) &&
+          (github.actor != github.repository_owner || github.triggering_actor != github.repository_owner ||
+           (inputs.live && (inputs.validate || (vars.OCI_WATCH_ENABLED != 'true' && vars.OCI_WATCH_ENABLED != 'manual'))))
         run: |
-          echo "::error::OCI_WATCH_ENABLED must be true for a live run."
+          echo "::error::Owner only. Select a single mode. Live requests need explicit opt-in."
           exit 1
+      - name: Validate monitoring credentials offline
+        if: inputs.validate
+        env: &watch_secrets
+          OCI_WATCH_AD: ${{ secrets.OCI_WATCH_AD }}
+          OCI_WATCH_TENANCY: ${{ secrets.OCI_WATCH_TENANCY }}
+          OCI_WATCH_USER: ${{ secrets.OCI_WATCH_USER }}
+          OCI_WATCH_PRIVATE_KEY: ${{ secrets.OCI_WATCH_PRIVATE_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          import { credentials } from './deploy/oci-watch/sign.mjs';
+          credentials(process.env);
+          console.log('Monitoring secrets parsed. Oracle was not contacted.');
+          JS
+      - name: Check Mumbai 2 OCPU capacity once without alerting
+        if: inputs.live && vars.OCI_WATCH_ENABLED == 'manual'
+        env: *watch_secrets
+        run: node deploy/oci-watch/check.mjs --once
       - name: Pause while an alert is open
         id: gate
-        if: github.event_name == 'schedule' || inputs.live
+        if: vars.OCI_WATCH_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.live)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -60,11 +85,7 @@ jobs:
       - name: Request capacity reports only
         id: check
         if: steps.gate.outputs.poll == 'true'
-        env:
-          OCI_WATCH_AD: ${{ secrets.OCI_WATCH_AD }}
-          OCI_WATCH_TENANCY: ${{ secrets.OCI_WATCH_TENANCY }}
-          OCI_WATCH_USER: ${{ secrets.OCI_WATCH_USER }}
-          OCI_WATCH_PRIVATE_KEY: ${{ secrets.OCI_WATCH_PRIVATE_KEY }}
+        env: *watch_secrets
         run: node deploy/oci-watch/check.mjs
       - name: Notify repository owner
         if: steps.check.outputs.cpus == '1' || steps.check.outputs.cpus == '2'

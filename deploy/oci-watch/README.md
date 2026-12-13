@@ -40,7 +40,7 @@ The [identity setup](BOOTSTRAP.md#identity-setup) is the same in both modes.
 ## Setup
 
 1. Under **Actions → Mumbai A1 capacity watch → Run workflow**, choose main and
-   leave the live checkbox clear. Check the offline tests pass. Locally run
+   leave both checkboxes clear. Check the offline tests pass. Locally run
    `node --test deploy/oci-watch/check.test.mjs` with Node 22 or newer.
 2. After verifying pricing, add these four **repository secrets** in
    [Settings → Secrets and variables → Actions](https://github.com/Ishan-K9868/socraticDev-final/settings/secrets/actions).
@@ -53,6 +53,14 @@ The [identity setup](BOOTSTRAP.md#identity-setup) is the same in both modes.
    | `OCI_WATCH_USER` | Dedicated report user's OCID |
    | `OCI_WATCH_AD` | Complete Mumbai availability domain including the tenancy prefix. In the existing Cloud Shell session, run `echo "$AD"` |
    | `OCI_WATCH_PRIVATE_KEY` | Multiline unencrypted RSA PEM for that user's API key, at least 2048 bits. The public fingerprint is derived locally |
+
+   To check formatting without any Oracle requests, run the workflow as the owner
+   with only **Validate monitoring credentials offline** (the validate input) selected.
+   This checks local parsing and does not prove that Oracle accepts the key.
+   For one authenticated test after verifying pricing, set the repository variable
+   `OCI_WATCH_ENABLED` to `manual` and run with only **Query OCI** selected.
+   This mode requests one 2 OCPU report, without fallback, issue creation or
+   scheduled polling. Remove the variable to disable live checks.
 
 3. Make sure Issues and GitHub mention notifications are enabled. In the
    [Variables tab](https://github.com/Ishan-K9868/socraticDev-final/settings/variables/actions)

@@ -28,6 +28,10 @@ async function report(auth, ocpus, request) {
   throw new Error('Unsupported or inconsistent OCI capacity status.');
 }
 
+export async function checkOnce(env, request = fetch) {
+  return report(credentials(env), 2, request);
+}
+
 export async function check(env, request = fetch, maxOcpus = 2) {
   const auth = credentials(env);
   for (const ocpus of (maxOcpus === 1 ? [1] : [2, 1])) {
@@ -38,9 +42,14 @@ export async function check(env, request = fetch, maxOcpus = 2) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const cpus = await check(process.env);
-    console.log(cpus ? 'Capacity reported. No resources allocated.' : 'Both sizes out of capacity.');
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'cpus=' + cpus + '\n');
+    if (process.argv[2] === '--once') {
+      const available = await checkOnce(process.env);
+      console.log(available ? 'OCI authenticated. Capacity reported.' : 'OCI authenticated. Out of capacity.');
+    } else {
+      const cpus = await check(process.env);
+      console.log(cpus ? 'Capacity reported. No resources allocated.' : 'Both sizes out of capacity.');
+      if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'cpus=' + cpus + '\n');
+    }
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
