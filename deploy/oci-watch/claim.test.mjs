@@ -58,6 +58,15 @@ function fixture(overrides = {}) {
       if (opts.method === 'PATCH') issues[0].body = body.body;
       return Response.json(issues);
     }
+    if (hostname === 'usageapi.ap-mumbai-1.oci.oraclecloud.com' && pathname === '/20200107/usage') {
+      return Response.json({ items: state[body.queryType] ?? [] }, state.reportOptions);
+    }
+    if (hostname === 'limits.ap-mumbai-1.oci.oraclecloud.com' && resource === 'resourceAvailability') {
+      const name = pathname.split('/').at(-2);
+      const cap = name.includes('reservable') || name === 'backup-count' ? 0 :
+        name === 'total-storage-gb' ? 50 : name.includes('memory') ? 12 : 2;
+      return Response.json({ effectiveQuotaValue: cap, used: 0, available: cap, ...state.quota });
+    }
     if (resource === 'computeCapacityReports') {
       const row = body.shapeAvailabilities[0];
       row.availabilityStatus = state.unavailable.includes(row.instanceShapeConfig.ocpus)
@@ -227,4 +236,64 @@ test('matching metadata alone cannot authorize a null listing', async () => {
   delete f.env.OCI_INSPECT_TARGETS;
   f.env.OCI_CLAIM_PERMIT = JSON.stringify({ ...f.permit, inspectedId: f.permit.image });
   await assert.rejects(f.review(), /platform image/);
+});
+
+function persistent() {
+  const f = pinned();
+  f.env.OCI_UNATTENDED = 'true';
+  f.env.OCI_CLAIM_ENABLED = 'unattended';
+  return f;
+}
+
+test('unattended review survives app commits and month rollover, rechecks before fallback', async () => {
+  const f = persistent();
+  await f.review();
+  f.env.GITHUB_SHA = 'b'.repeat(40);
+  f.clock = () => new Date('2027-02-28T05:00:00Z');
+  f.unavailable = [2, 1];
+  assert.match(await f.run(), /No capacity/);
+  assert.equal(f.issues.length, 0);
+  assert.equal(f.calls.filter(c => c.resource === 'usage').length, 2);
+  f.calls.length = 0;
+  f.unavailable = [2];
+  assert.match(await f.run(), /accepted/);
+  assert.equal(f.launches[0].shapeConfig.ocpus, 1);
+  assert.equal(f.calls.filter(c => c.resource === 'resourceAvailability' && c.method === 'GET').length, 8);
+  const reports = f.calls.filter(c => c.resource === 'usage').map(c => JSON.parse(c.body));
+  assert.deepEqual(reports.map(r => r.queryType), ['USAGE', 'COST']);
+  assert.equal(reports[0].timeUsageStarted, '2027-02-01T00:00:00.000Z');
+  assert.equal(reports[0].timeUsageEnded, '2027-03-01T00:00:00.000Z');
+  f.calls.length = 0;
+  assert.match(await f.run(), /Locked/);
+  assert.equal(f.calls.length, 1);
+});
+
+for (const [reason, mutate] of Object.entries({
+  'report permission denied': f => { f.reportOptions = { status: 403 }; },
+  'partial billing': f => { f.reportOptions = { headers: { 'opc-next-page': 'more' } }; },
+  'malformed billing': f => { f.COST = [{}]; },
+  'cost': f => { f.COST = [{ service: 'Networking', computedAmount: 0.001 }]; },
+  'earlier usage': f => { f.USAGE = [{ service: 'Compute', skuName: 'A1', computedQuantity: 1 }]; },
+  'quota changed': f => { f.quota = { effectiveQuotaValue: 4 }; },
+  'quota consumed': f => { f.quota = { used: 1 }; },
+  'month boundary': f => { f.clock = () => new Date('2027-01-01T00:01:00Z'); },
+  'old switch': f => { f.env.OCI_CLAIM_ENABLED = 'true'; },
+  'changed permit': f => { f.env.OCI_CLAIM_PERMIT = JSON.stringify({ ...JSON.parse(f.env.OCI_CLAIM_PERMIT), maxOcpus: 1 }); }
+})) {
+  test('unattended stops before lock on ' + reason, async () => {
+    const f = persistent();
+    await f.review();
+    mutate(f);
+    await assert.rejects(f.run());
+    assert.equal(f.launches.length + f.issues.length, 0);
+  });
+}
+
+test('one-day approval cannot enable persistent launches', async () => {
+  const f = pinned();
+  await f.review();
+  f.env.OCI_CLAIM_ENABLED = 'unattended';
+  f.env.OCI_UNATTENDED = 'true';
+  await assert.rejects(f.run(), /Inspect again/);
+  assert.equal(f.launches.length + f.issues.length, 0);
 });

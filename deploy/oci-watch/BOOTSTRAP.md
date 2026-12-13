@@ -6,6 +6,47 @@ is needed for that run. This is a bootstrap VM only. It has **no public IP**,
 installs no software and opens no ports. Plan private access and outbound
 connectivity separately before hosting anything.
 
+## Unattended polling (optional)
+
+Use this path instead of the one-day activation steps below when promotional
+usage is acceptable, the account will stay Free Tier, and the tenancy is
+dedicated to this single VM. Retain the separate identities, verified quotas,
+private network, protected branch and environment. Do not run other workloads
+in this tenancy. Stop the workflow before changing the account or quotas.
+
+1. Keep the existing promo permit and inspected targets. The initial declared
+   allowance must cover a 31-day month. A past date is accepted only in this
+   explicit mode. Add the following restricted read statement at root.
+
+```text
+Allow group SocraticBootstrap to read all-resources in tenancy where all {request.region='BOM', any {request.operation='GetResourceAvailability', request.operation='RequestSummarizedUsages'}}
+```
+
+2. Run the one-time bootstrap manually on main with both checkboxes selected.
+   The owner must see **Unattended inspection passed**. The summary shows a
+   fresh review digest. Put that digest in the repository variable
+   `OCI_CLAIM_REVIEW`. It binds the permit, targets, identity keys, domain,
+   workflow and execution modules. Changes to those require another review.
+   Other app commits and UTC month changes do not invalidate it.
+3. Use the three launch statements below only in the target compartment.
+   For persistent waiting remove the timestamp conditions only if you accept
+   standing launch access. Keep the Mumbai and LaunchInstance conditions.
+   The IAM key could launch independently of GitHub while this policy exists.
+   Revoke the launch policy and signing key immediately after the attempt.
+4. Set `OCI_CLAIM_ENABLED` to **unattended** last, with `OCI_WATCH_ENABLED`
+   unset or manual. The old value true is still the short-lived mode.
+   Stop by removing the switch and cancelling outstanding runs.
+
+At each scheduled poll, query current UTC month usage and cost. Any reported
+nonzero cost or compute/storage activity, incomplete response, or failed check
+blocks that run. Reports can lag and an empty report only means no rows were
+returned. This cannot detect account upgrades or guarantee price or capacity.
+At inspection and before a launch, verify all eight effective quotas, empty
+inventory, home region, image, subnet and shape. The first and last five minutes
+of each UTC month are excluded. The issue lock below still applies even on an
+ambiguous response. GitHub can delay or disable schedules in inactive public
+repositories. Check the Actions page periodically.
+
 ## Questions to resolve before enabling either workflow
 
 Check the current [Always Free terms](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
@@ -155,7 +196,7 @@ policy on a 403.
 ## What happens next
 
 At minutes 17 and 47 UTC, the job checks capacity, preferring 2 OCPUs / 12 GB
-and allowing 1 OCPU / 6 GB. The permit expires in under 23 hours or at the UTC
+and allowing 1 OCPU / 6 GB. The one-day permit expires in under 23 hours or at the UTC
 month boundary. Expiry blocks new requests and does **not** turn off an existing
 VM. The job rejects missing, unknown or paid shape billing, nonempty or partial
 inventory, other regions and unexpected images. A `LIMITED_FREE` shape also

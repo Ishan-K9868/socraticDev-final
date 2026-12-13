@@ -4,6 +4,10 @@ on:
     - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
+      unattended:
+        description: Include current billing and quota checks in manual inspection
+        type: boolean
+        default: false
       inspect:
         description: Inspect OCI inventory and capacity without launching (requires verified pricing)
         type: boolean
@@ -22,7 +26,7 @@ jobs:
       github.event.repository.visibility == 'public' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       (vars.OCI_CLAIM_ENABLED == 'true' && vars.OCI_WATCH_ENABLED != 'true'))
+       ((vars.OCI_CLAIM_ENABLED == 'true' || vars.OCI_CLAIM_ENABLED == 'unattended') && vars.OCI_WATCH_ENABLED != 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
@@ -31,7 +35,9 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          sparse-checkout: deploy/oci-watch
+          sparse-checkout: |
+            deploy/oci-watch
+            .github/workflows
       - run: node --test deploy/oci-watch/*.test.mjs
   bootstrap:
     needs: test
@@ -49,10 +55,13 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          sparse-checkout: deploy/oci-watch
+          sparse-checkout: |
+            deploy/oci-watch
+            .github/workflows
       - name: Check eligibility and enforce a single attempt
         env:
           GH_TOKEN: ${{ github.token }}
+          OCI_UNATTENDED: ${{ (github.event_name == 'schedule' && vars.OCI_CLAIM_ENABLED == 'unattended') || (github.event_name == 'workflow_dispatch' && inputs.unattended) }}
           OCI_MODE: ${{ github.event_name == 'schedule' && 'claim' || 'inspect' }}
           OCI_WATCH_ENABLED: ${{ vars.OCI_WATCH_ENABLED }}
           OCI_CLAIM_REVIEW: ${{ vars.OCI_CLAIM_REVIEW }}
