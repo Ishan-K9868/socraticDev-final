@@ -1,0 +1,29 @@
+name: Read-only Mumbai inventory
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  inventory:
+    if: >-
+      github.repository == 'Ishan-K9868/socraticDev-final' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      github.run_attempt == '1' && vars.OCI_CLAIM_ENABLED != 'true'
+    environment: oci-claim
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/oci-watch
+      - run: node --test deploy/oci-watch/inventory.test.mjs
+      - name: Verify Mumbai identity and empty root and bootstrap inventory
+        env:
+          OCI_WATCH_TENANCY: ${{ secrets.OCI_WATCH_TENANCY }}
+          OCI_WATCH_AD: ${{ secrets.OCI_WATCH_AD }}
+          OCI_WATCH_USER: ${{ secrets.OCI_WATCH_USER }}
+          OCI_CLAIM_USER: ${{ secrets.OCI_CLAIM_USER }}
+          OCI_CLAIM_PRIVATE_KEY: ${{ secrets.OCI_CLAIM_PRIVATE_KEY }}
+        run: node deploy/oci-watch/inventory.mjs
