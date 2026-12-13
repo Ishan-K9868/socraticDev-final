@@ -1,0 +1,176 @@
+# One private Mumbai A1 VM
+
+The [one-time workflow](../../.github/workflows/oci-claim.yml) is off by default.
+A manual run with the checkbox clear only tests synthetic data. No cloud login
+is needed for that run. This is a bootstrap VM only. It has **no public IP**,
+installs no software and opens no ports. Plan private access and outbound
+connectivity separately before hosting anything.
+
+## Questions to resolve before enabling either workflow
+
+Check the current [Always Free terms](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+and [price list](https://www.oracle.com/cloud/price-list/) for this specific tenancy.
+Ask Oracle support about gaps. A trial balance, service limit, available shape or
+zero estimate after promotion credits cannot establish the answers.
+
+1. Is the account still on Free Tier without a paid upgrade, with Mumbai as its
+   sole subscribed region and home? Does its free allowance survive trial expiry?
+2. Does Oracle charge anything, including against promotional credits, for
+   Cloud Shell, two IAM users in the existing free domain, API signing keys,
+   repeated CreateComputeCapacityReport (up to 96 scheduled calls/day), the
+   inventory calls below, or unsuccessful launch requests?
+3. What are the monthly free A1 OCPU-hour and memory GB-hour allowances,
+   the reset time, and the remaining amounts including pending usage? Can
+   one A1 Flex at 2 OCPUs / 12 GB or 1 OCPU / 6 GB run continuously at
+   zero cost in Mumbai in a 31-day month? These sizes need up to 1,488 /
+   8,928 or 744 / 4,464 units respectively.
+4. Are the exact Oracle platform image (Canonical Ubuntu 24.04 ARM64),
+   one 50 GB Balanced boot volume at 10 VPUs/GB, and private IPv4 VNIC in
+   an existing VCN and subnet free? What storage and performance allowances
+   remain including all boot and block volumes? Do any mandatory fees, default
+   backups, organization policies, premium services or regional exceptions apply?
+5. Is this a new tenancy with only root and one dedicated child compartment,
+   one availability domain and no other consumers, concurrent launches or
+   automation? Can an operator enforce this exclusivity until the VM is retired?
+   Are the IAM conditions and compartment quotas below supported and tested?
+
+If any answer is unclear, stop. A prior user's deleted resources may still
+count towards this month's usage. The workflow cannot inspect account upgrades,
+pricing, accrued monthly usage or future use. It relies on your explicit
+attestation, and its inventory check cannot prevent a concurrent launch elsewhere.
+
+## Identity setup
+
+1. In Oracle Console go to **Identity & Security → Domains → Default** in the
+   root compartment. Use the existing free domain. Under **Groups** create
+   `SocraticCapacityReaders`. Under **Users** create a non-admin local user
+   `socratic-watch`, using an email you control if required. Add it only to
+   that group and check all inherited grants. Use an API-only user with
+   console password capability disabled. Never use the account owner's API key.
+2. Go to **Identity & Security → Policies → root compartment → Create policy**.
+   Use the manual editor and the exact [report policy](README.md#before-enabling-live-requests).
+   Keep all conditions together. Validate the group name, permission and region
+   in Oracle. Do not grant administrator or general instance access if it fails.
+3. On **Domains → Default → Users → socratic-watch → API keys** choose **Add API
+   key → Generate API key pair**, download the private PEM securely and add the
+   key. Copy `user` and `tenancy` from the configuration preview. Obtain the full
+   AD name with `echo "$AD"` in the original Cloud Shell session. Use no keys
+   from the application's code, VM SSH access or your own login.
+4. For **alerts only**, follow the [four repository secrets and switch](README.md#setup).
+   For **automatic launch**, keep both switches unset and use the environment
+   below instead. Keep private material out of chat, issues, logs and git.
+5. For launch only, repeat step 1 with a separate `SocraticBootstrap` group
+   and `socratic-launch` user. First grant just the inventory permissions below.
+   Repeat step 3 for a different signing key. Neither user may manage IAM,
+   change subscriptions or read other credentials.
+
+## Prerequisites for a launch
+
+* Use a dedicated root child compartment named `SocraticBootstrap`. Verify
+  there are no tag defaults or automation that add billable services. Prepare
+  one private subnet there with public IPv4 assignment prohibited. The workflow
+  never creates networking, internet or NAT gateways, added volumes or backups.
+  Choose the exact platform image in OCI Compute after confirming the image
+  license and Always Free eligibility. Keep the image and subnet OCIDs private.
+* Review [Core IAM permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/corepolicyreference.htm)
+  and [compartment quotas](https://docs.oracle.com/en-us/iaas/Content/Quotas/Concepts/resourcequotas.htm)
+  with the account administrator. The policy examples below are templates for
+  the default domain and require validation in this tenancy. Confirm that
+  checks cover **both** root and child, including stopped instances. Do not rely
+  on a filtered inventory. Keep all conditions in each statement.
+
+Inventory policy in root, restricted to the listed read operations
+
+```text
+Allow group SocraticBootstrap to read all-resources in tenancy where all {request.region='BOM', any {request.operation='ListRegionSubscriptions', request.operation='ListAvailabilityDomains', request.operation='ListCompartments', request.operation='ListInstances', request.operation='ListBootVolumes', request.operation='ListVolumes', request.operation='ListComputeCapacityReservations', request.operation='GetImage', request.operation='ListShapes', request.operation='GetSubnet'}}
+```
+
+After inspection, the following additional launch policy is for the **child**
+only. Replace all three timestamps with the same UTC expiry no later than 23 hours
+from review or the end of the UTC month, whichever comes first. Verify the
+date condition and resource permissions in OCI before applying.
+
+```text
+Allow group SocraticBootstrap to manage instance-family in compartment SocraticBootstrap where all {request.region='BOM', request.operation='LaunchInstance', request.utc-timestamp before '<UTC_EXPIRY>'}
+Allow group SocraticBootstrap to use volume-family in compartment SocraticBootstrap where all {request.region='BOM', request.operation='LaunchInstance', request.utc-timestamp before '<UTC_EXPIRY>'}
+Allow group SocraticBootstrap to use virtual-network-family in compartment SocraticBootstrap where all {request.region='BOM', request.operation='LaunchInstance', request.utc-timestamp before '<UTC_EXPIRY>'}
+```
+
+The policy limits operation and location. **It does not enforce shape, volume
+size, instance count or cost on its own.** Have the administrator enforce quotas
+that exclude other compute shapes, cap A1 cores and memory at the reviewed
+size and cap storage at 50 GB, and validate them before granting launch access.
+If these restrictions cannot be enforced or a condition is unsupported, stay
+with alerts. A stolen signing key can be used outside GitHub. Never broaden the
+policy on a 403.
+
+## Configure and inspect
+
+1. Restrict repository write access. Protect `main` with trusted review for
+   workflow and script changes. In [Settings → Environments](https://github.com/Ishan-K9868/socraticDev-final/settings/environments)
+   create `oci-claim` and restrict deployments to **only the main branch**.
+   Inspect all workflows that could access this environment. Never attach
+   launch secrets to ordinary repository secrets. Keep Issues enabled.
+2. Add these **environment secrets** directly in GitHub. Use the four values
+   from the reporting identity for `OCI_WATCH_USER`, `OCI_WATCH_TENANCY`,
+   `OCI_WATCH_AD`, `OCI_WATCH_PRIVATE_KEY`. Use the second user's OCID and
+   PEM for `OCI_CLAIM_USER`, `OCI_CLAIM_PRIVATE_KEY`. PEMs must be multiline,
+   unencrypted RSA, 2048 bits or larger. Revoke both from Oracle if exposed.
+3. Generate a separate Ed25519 SSH key locally if needed. Keep its private
+   half on your own device. Only the public key (first two fields of the
+   `.pub` file) belongs in the following JSON. Set the last environment secret
+   `OCI_CLAIM_PERMIT` after verifying all five answers. The placeholders and
+   zeros deliberately prevent launch. Use whole units rounded down, a current
+   UTC timestamp, and 1 or 2 as the maximum OCPUs. The confirmation value
+   attests that all costs are zero even after the trial, with exclusive use
+   and the restrictions above in force.
+
+```json
+{
+  "confirmation": "MUMBAI_ALWAYS_FREE_ONLY",
+  "reviewedAt": "YYYY-MM-DDTHH:MM:SSZ",
+  "maxOcpus": 0,
+  "ocpuHoursLeft": 0,
+  "memoryGBHoursLeft": 0,
+  "balancedGBLeft": 0,
+  "compartment": "<dedicated child OCID>",
+  "subnet": "<private subnet OCID>",
+  "image": "<Ubuntu 24.04 ARM64 Oracle platform image OCID>",
+  "sshPublicKey": "ssh-ed25519 <public key without comment>"
+}
+```
+
+4. As owner, run **Actions → Mumbai A1 one-time bootstrap → Run workflow**
+   on main with **Inspect** selected. The inspection calls OCI for inventory
+   and capacity, even if no capacity is available. It never calls LaunchInstance.
+   A skipped bootstrap job means the check did not run. If the check fails,
+   review the cause, including policy and shape labels. No bypass is provided.
+5. Only after a successful inspection and review of IAM restrictions, set
+   [repository variables](https://github.com/Ishan-K9868/socraticDev-final/settings/variables/actions)
+   `OCI_CLAIM_REVIEW` to the 64-character digest from the inspection step and
+   `OCI_CLAIM_ENABLED` to `true` last. Leave `OCI_WATCH_ENABLED` unset. The
+   digest binds this revision, both identities, region-specific AD and permit.
+   Reinspect after any change. GitHub schedules are best effort.
+
+## What happens next
+
+At minutes 17 and 47 UTC, the job checks capacity, preferring 2 OCPUs / 12 GB
+and allowing 1 OCPU / 6 GB. The permit expires in under 23 hours or at the UTC
+month boundary. Expiry blocks new requests and does **not** turn off an existing
+VM. The job rejects missing, unknown or paid shape billing, nonempty or partial
+inventory, other regions and unexpected images. A `LIMITED_FREE` shape also
+requires the same explicit allowance review as an `ALWAYS_FREE` shape.
+
+Before a launch request the bot opens one public issue mentioning the owner,
+without credentials or resource IDs. The exact issue title is the attempt
+marker. Keep it intact, including after failure. An accepted response updates
+the issue. Acceptance does not prove the VM is running. The job checks even
+closed markers and uses an OCI retry token. Any timeout or uncertain result
+after creating the marker blocks further attempts. Do not delete or rename
+it. Check OCI Instances and Boot Volumes before planning any manual recovery.
+
+Disable the workflow and cancel pending runs, remove the enable and review
+variables, revoke the launch API key and remove the launch policy immediately
+on completion or expiry. Clear the environment secrets and revoke the reporting
+key when no longer needed. Check billing and the instance state in OCI.
+Stopping the workflow cannot cancel a request OCI has already received.

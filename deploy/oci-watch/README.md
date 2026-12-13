@@ -5,6 +5,10 @@ This optional [GitHub workflow](../../.github/workflows/oci-capacity.yml) checks
 network creation or account upgrade code. **It starts disabled.** The default
 manual run uses synthetic data, needs no secrets and never calls Oracle.
 
+For a single automatic attempt use the [separate bootstrap guide](BOOTSTRAP.md)
+instead of activating this workflow. Keep the reporting user restricted in both modes.
+The [identity setup](BOOTSTRAP.md#identity-setup) is the same in both modes.
+
 ## Before enabling live requests
 
 * Verify that **CreateComputeCapacityReport** requests are free on your Oracle account

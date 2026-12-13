@@ -1,0 +1,67 @@
+name: Mumbai A1 one-time bootstrap
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      inspect:
+        description: Inspect OCI inventory and capacity without launching (requires verified pricing)
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+concurrency:
+  group: socraticdev-oci-watch
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: >-
+      github.repository == 'Ishan-K9868/socraticDev-final' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (vars.OCI_CLAIM_ENABLED == 'true' && vars.OCI_WATCH_ENABLED != 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/oci-watch
+      - run: node --test deploy/oci-watch/*.test.mjs
+  bootstrap:
+    needs: test
+    if: >-
+      github.ref_protected == true && github.run_attempt == '1' &&
+      vars.OCI_WATCH_ENABLED != 'true' &&
+      (github.event_name == 'schedule' || (inputs.inspect && github.actor == github.repository_owner))
+    environment: oci-claim
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/oci-watch
+      - name: Check eligibility and enforce a single attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OCI_MODE: ${{ github.event_name == 'schedule' && 'claim' || 'inspect' }}
+          OCI_WATCH_ENABLED: ${{ vars.OCI_WATCH_ENABLED }}
+          OCI_CLAIM_REVIEW: ${{ vars.OCI_CLAIM_REVIEW }}
+          OCI_CLAIM_ENABLED: ${{ vars.OCI_CLAIM_ENABLED }}
+          OCI_WATCH_TENANCY: ${{ secrets.OCI_WATCH_TENANCY }}
+          OCI_WATCH_AD: ${{ secrets.OCI_WATCH_AD }}
+          OCI_WATCH_USER: ${{ secrets.OCI_WATCH_USER }}
+          OCI_WATCH_PRIVATE_KEY: ${{ secrets.OCI_WATCH_PRIVATE_KEY }}
+          OCI_CLAIM_USER: ${{ secrets.OCI_CLAIM_USER }}
+          OCI_CLAIM_PRIVATE_KEY: ${{ secrets.OCI_CLAIM_PRIVATE_KEY }}
+          OCI_CLAIM_PERMIT: ${{ secrets.OCI_CLAIM_PERMIT }}
+        run: node deploy/oci-watch/claim.mjs
