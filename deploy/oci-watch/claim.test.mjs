@@ -164,6 +164,8 @@ for (const [label, change] of Object.entries({
   'unknown billing': f => { delete f.db.shapes[0].billingType; },
   'public subnet': f => { f.db[f.permit.subnet].prohibitPublicIpOnVnic = false; },
   'third party image': f => { f.db[f.permit.image].listingType = 'COMMUNITY'; },
+  'null listing': f => { f.db[f.permit.image].listingType = null; },
+  'missing listing': f => { delete f.db[f.permit.image].listingType; },
   'custom image': f => { f.db[f.permit.image].compartmentId = f.permit.compartment; },
   'stopped VM': f => { f.db.instances.push({ lifecycleState: 'STOPPED' }); },
   'existing disk': f => { f.db.volumes.push({}); },

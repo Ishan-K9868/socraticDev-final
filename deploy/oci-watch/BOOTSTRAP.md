@@ -174,3 +174,13 @@ variables, revoke the launch API key and remove the launch policy immediately
 on completion or expiry. Clear the environment secrets and revoke the reporting
 key when no longer needed. Check billing and the instance state in OCI.
 Stopping the workflow cannot cancel a request OCI has already received.
+
+### Optional pre-permit diagnostics
+
+In Mumbai Cloud Shell, run the reviewed inspect-targets.sh script using Bash.
+Save its single JSON line privately as OCI_INSPECT_TARGETS in the oci-claim
+environment. It contains resource identifiers only. With claims off, run
+Read-only Mumbai inventory on main. The successful listing status step reports
+NONE, null, omitted or skipped (no targets supplied). This checks the selected
+November 5 Ubuntu build and subnet without producing a launch receipt.
+Missing or null listing metadata blocks launch even if diagnostics pass.
