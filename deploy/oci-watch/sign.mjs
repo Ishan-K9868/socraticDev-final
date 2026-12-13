@@ -25,7 +25,9 @@ export function credentials(env, prefix = 'OCI_WATCH') {
 // Only fixed OCI hosts are used. Never follow redirects or print provider responses.
 export async function signedRequest({ key, keyId }, request, path, options = {}) {
   const { identity = false, body, retryToken } = options;
-  const host = identity ? 'identity.ap-mumbai-1.oci.oraclecloud.com' : 'iaas.ap-mumbai-1.oraclecloud.com';
+  const host = options.service === 'usage' ? 'usageapi.ap-mumbai-1.oci.oraclecloud.com' :
+    options.service === 'limits' ? 'limits.ap-mumbai-1.oci.oraclecloud.com' :
+    identity ? 'identity.ap-mumbai-1.oci.oraclecloud.com' : 'iaas.ap-mumbai-1.oraclecloud.com';
   const method = body === undefined ? 'GET' : 'POST';
   const headers = {
     date: new Date().toUTCString(),

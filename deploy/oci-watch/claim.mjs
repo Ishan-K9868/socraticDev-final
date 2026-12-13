@@ -1,4 +1,6 @@
 // One private bootstrap VM only. No subnet creation, reservations, upgrades or paid fallback.
+import { appendFileSync, readFileSync } from 'node:fs';
+import { billingWindow, checkBilling, checkQuotas } from './eligibility.mjs';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { credentials, signedRequest } from './sign.mjs';
@@ -15,21 +17,36 @@ function requireSafe(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-// Oracle's capacity API does not expose the remaining monthly billing allowance.
-// Require a fresh, explicit review and enough unused units for the rest of this UTC month.
+// Bind persistent approval to execution code, independent of app-only commits.
+function revision(env) {
+  if (env.OCI_UNATTENDED !== 'true') return env.GITHUB_SHA;
+  const hash = createHash('sha256').update('unattended-v1');
+  for (const file of ['claim.mjs', 'eligibility.mjs', 'check.mjs', 'image.mjs', 'sign.mjs',
+    '../../.github/workflows/oci-claim.yml']) {
+    hash.update(file).update(createHash('sha256').update(readFileSync(new URL(file, import.meta.url))).digest());
+  }
+  return hash.digest('hex');
+}
+
 function permit(env, now) {
   let p;
   try { p = JSON.parse(env.OCI_CLAIM_PERMIT); } catch { throw new Error('Missing or invalid permit.'); }
   const reviewed = Date.parse(p?.reviewedAt);
   const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
   const promo = p?.confirmation === 'MUMBAI_FREE_TIER_PROMO_OK';
+  const unattended = env.OCI_UNATTENDED === 'true';
+  if (unattended) {
+    requireSafe(promo, 'Unattended mode requires explicit trial consent.');
+    billingWindow(now);
+  }
   requireSafe((p?.confirmation === 'MUMBAI_ALWAYS_FREE_ONLY' || promo) &&
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(p.reviewedAt) &&
-    reviewed <= now && now - reviewed < 23 * hour &&
-    new Date(reviewed).getUTCMonth() === now.getUTCMonth() && end - now > 5 * 60000,
+    reviewed <= now && (unattended || (now - reviewed < 23 * hour &&
+    new Date(reviewed).getUTCMonth() === now.getUTCMonth() && end - now > 5 * 60000)),
     'Missing, future, expired or cross-month free-tier review.');
   requireSafe([1, 2].includes(p.maxOcpus), 'Invalid size ceiling.');
-  const hours = Math.ceil((end - reviewed) / hour);
+  // Persistent permits must cover a full 31-day month plus fresh usage checks.
+  const hours = unattended ? 744 : Math.ceil((end - reviewed) / hour);
   const needed = p.maxOcpus * hours;
   for (const [value, minimum] of [[p.ocpuHoursLeft, needed], [p.memoryGBHoursLeft, needed * 6],
     [p.balancedGBLeft, 50]]) {
@@ -150,6 +167,7 @@ function githubLock(token, request) {
 }
 
 export async function run(env, request = fetch, clock = () => new Date()) {
+  const unattended = env.OCI_UNATTENDED === 'true';
   const live = env.OCI_MODE === 'claim';
   requireSafe(live || env.OCI_MODE === 'inspect', 'Unknown mode.');
   const auth = credentials(env, 'OCI_CLAIM');
@@ -157,7 +175,7 @@ export async function run(env, request = fetch, clock = () => new Date()) {
   requireSafe(/^[0-9a-f]{40}$/.test(env.GITHUB_SHA), 'Missing workflow revision.');
   const lock = githubLock(env.GH_TOKEN, request);
   if (live) {
-    requireSafe(env.OCI_CLAIM_ENABLED === 'true' && env.OCI_WATCH_ENABLED !== 'true' &&
+    requireSafe(env.OCI_CLAIM_ENABLED === (unattended ? 'unattended' : 'true') && env.OCI_WATCH_ENABLED !== 'true' &&
       env.GITHUB_REPOSITORY === repo && env.GITHUB_REF === 'refs/heads/main' &&
       env.GITHUB_EVENT_NAME === 'schedule' && env.GH_TOKEN, 'Live scheduling guard failed.');
     if (await lock.exists()) return 'Locked by a prior attempt. No OCI requests.';
@@ -168,16 +186,32 @@ export async function run(env, request = fetch, clock = () => new Date()) {
     'Separate key pairs are required.');
   // Public commitment, not a credential. Only a trusted maintainer can set this variable.
   const receipt = createHash('sha256').update(JSON.stringify([
-    env.GITHUB_SHA, auth.keyId, monitor.keyId, auth.domain, p
+    revision(env), auth.keyId, monitor.keyId, auth.domain, p
   ])).digest('hex');
+  const window = unattended && billingWindow(clock());
+  async function verify(cpus) {
+    await inventory(auth, p, request);
+    if (unattended) {
+      await checkQuotas(auth, request, p.compartment, cpus);
+      await checkBilling(auth, request, window);
+      requireSafe(billingWindow(clock()).timeUsageEnded === window.timeUsageEnded,
+        'UTC day changed during checks.');
+    }
+  }
   if (live) {
     requireSafe(receipt === env.OCI_CLAIM_REVIEW, 'Inspect again after changes.');
     const cpus = await check(env, request, p.maxOcpus);
-    if (!cpus) return 'No capacity available.';
-    await inventory(auth, p, request);
+    if (!cpus) {
+      if (unattended) await checkBilling(auth, request, window);
+      return 'No capacity available.';
+    }
+    await verify(cpus);
     if (await lock.exists()) return 'Locked by a prior attempt.';
     const number = await lock.acquire();
-    permit(env, clock());
+    const finalTime = clock();
+    permit(env, finalTime);
+    if (unattended) requireSafe(billingWindow(finalTime).timeUsageEnded === window.timeUsageEnded,
+      'UTC day changed after locking.');
     const body = launchBody(p, auth.domain, cpus);
     const retryToken = createHash('sha256').update('socraticdev-bootstrap-v1:' + auth.tenancy).digest('hex');
     const { data } = await signedRequest(auth, request, '/20160918/instances', { body, retryToken });
@@ -189,13 +223,22 @@ export async function run(env, request = fetch, clock = () => new Date()) {
     await lock.accepted(number, cpus);
     return 'Launch accepted. No more attempts permitted.';
   }
-  await inventory(auth, p, request);
+  await verify(p.maxOcpus);
   await check(env, request, p.maxOcpus);
   return 'Inspection passed. No launch attempted. OCI_CLAIM_REVIEW=' + receipt;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { console.log(await run(process.env)); }
+  try {
+    const result = await run(process.env);
+    console.log(result);
+    const digest = result.match(/OCI_CLAIM_REVIEW=([a-f0-9]{64})$/)?.[1];
+    if (digest && process.env.GITHUB_STEP_SUMMARY) {
+      const mode = process.env.OCI_UNATTENDED === 'true' ? 'Unattended' : 'One-day';
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+        '### ' + mode + ' inspection passed. No launch attempted.\n\nOCI_CLAIM_REVIEW\n\n~~~\n' + digest + '\n~~~\n');
+    }
+  }
   catch (error) {
     // Public logs must never contain provider payloads or credentials.
     console.error('Check blocked or incomplete. Review OCI and issue history before retrying.');
