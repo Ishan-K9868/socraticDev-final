@@ -41,3 +41,31 @@ test('reject incomplete, denied, unexpected and occupied inventory', async () =>
   await assert.rejects(inspectInventory(env, fixture({ bootVolumes: [{}] }).request), /Existing resource/);
   await assert.rejects(inspectInventory({ ...env, OCI_CLAIM_USER: env.OCI_WATCH_USER }, fixture().request), /separation/);
 });
+
+const target = { compartment: child.id, image: 'ocid1.image.oc1.ap-mumbai-1.img', subnet: 'ocid1.subnet.oc1.ap-mumbai-1.net' };
+const diagnostic = { ...env, OCI_INSPECT_TARGETS: JSON.stringify(target) };
+const resources = {
+  [target.subnet]: { id: target.subnet, compartmentId: child.id, lifecycleState: 'AVAILABLE',
+    prohibitPublicIpOnVnic: true, displayName: 'SocraticPrivateSubnet', cidrBlock: '10.0.1.0/24' },
+  [target.image]: { id: target.image, lifecycleState: 'AVAILABLE', compartmentId: null,
+    displayName: 'Canonical-Ubuntu-24.04-aarch64-2026.11.05-0', operatingSystem: 'Canonical Ubuntu',
+    operatingSystemVersion: '24.04', sizeInMBs: 47694, billableSizeInGBs: 3 },
+  shapes: [{ shape: 'VM.Standard.A1.Flex', isFlexible: true, billingType: 'LIMITED_FREE' }]
+};
+test('read-only diagnostics distinguish missing, null and NONE listings', async () => {
+  for (const [listingType, status] of [[undefined, 'omitted'], [null, 'null'], ['NONE', 'NONE']]) {
+    const f = fixture({ ...resources, [target.image]: { ...resources[target.image], listingType } });
+    assert.equal(await inspectInventory(diagnostic, f.request), status);
+    assert.equal(f.calls.length, 14);
+    assert.ok(f.calls.every(([method]) => method === 'GET'));
+  }
+});
+test('reject untrusted metadata, public networks and malformed targets', async () => {
+  for (const change of [{ listingType: 'COMMUNITY' }, { listingType: '' }, { compartmentId: child.id }, { billableSizeInGBs: 4 }])
+    await assert.rejects(inspectInventory(diagnostic, fixture({ ...resources,
+      [target.image]: { ...resources[target.image], ...change } }).request), /image metadata/);
+  await assert.rejects(inspectInventory(diagnostic, fixture({ ...resources, shapes: [] }).request), /A1/);
+  await assert.rejects(inspectInventory(diagnostic, fixture({ ...resources,
+    [target.subnet]: { ...resources[target.subnet], prohibitPublicIpOnVnic: false } }).request), /subnet/);
+  await assert.rejects(inspectInventory({ ...env, OCI_INSPECT_TARGETS: 'sensitive' }, fixture().request), /^Error: Invalid inspection JSON\.$/);
+});
