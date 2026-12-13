@@ -63,5 +63,6 @@ jobs:
           OCI_WATCH_PRIVATE_KEY: ${{ secrets.OCI_WATCH_PRIVATE_KEY }}
           OCI_CLAIM_USER: ${{ secrets.OCI_CLAIM_USER }}
           OCI_CLAIM_PRIVATE_KEY: ${{ secrets.OCI_CLAIM_PRIVATE_KEY }}
+          OCI_INSPECT_TARGETS: ${{ secrets.OCI_INSPECT_TARGETS }}
           OCI_CLAIM_PERMIT: ${{ secrets.OCI_CLAIM_PERMIT }}
         run: node deploy/oci-watch/claim.mjs

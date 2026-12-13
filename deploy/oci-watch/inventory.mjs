@@ -1,5 +1,6 @@
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { matchesInspectedBuild, matchesListing } from './image.mjs';
 import { credentials, signedRequest } from './sign.mjs';
 
 // No permit, monitor key, GitHub token, capacity reports or launch code.
@@ -50,11 +51,8 @@ export async function inspectInventory(env, request = fetch) {
       net.displayName !== 'SocraticPrivateSubnet' || net.cidrBlock !== '10.0.1.0/24')
     throw new Error('Unexpected private subnet.');
   const image = await get('images/' + target.image);
-  if (image.id !== target.image || image.compartmentId !== null || image.lifecycleState !== 'AVAILABLE' ||
-      image.displayName !== 'Canonical-Ubuntu-24.04-aarch64-2026.11.05-0' ||
-      image.operatingSystem !== 'Canonical Ubuntu' || image.operatingSystemVersion !== '24.04' ||
-      image.sizeInMBs !== 47694 || image.billableSizeInGBs !== 3 ||
-      (image.listingType != null && image.listingType !== 'NONE'))
+  if (!matchesInspectedBuild(image, target.image) ||
+      (Object.hasOwn(image, 'listingType') && !matchesListing(image, target.image)))
     throw new Error('Unexpected image metadata.');
   const shapes = await list('shapes', { compartmentId: child.id, availabilityDomain: domain, imageId: image.id });
   const a1 = shapes.filter(s => s.shape === 'VM.Standard.A1.Flex');

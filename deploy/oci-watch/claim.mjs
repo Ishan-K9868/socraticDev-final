@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { credentials, signedRequest } from './sign.mjs';
+import { matchesListing } from './image.mjs';
 import { check } from './check.mjs';
 
 const shape = 'VM.Standard.A1.Flex';
@@ -21,7 +22,8 @@ function permit(env, now) {
   try { p = JSON.parse(env.OCI_CLAIM_PERMIT); } catch { throw new Error('Missing or invalid permit.'); }
   const reviewed = Date.parse(p?.reviewedAt);
   const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
-  requireSafe(p?.confirmation === 'MUMBAI_ALWAYS_FREE_ONLY' &&
+  const promo = p?.confirmation === 'MUMBAI_FREE_TIER_PROMO_OK';
+  requireSafe((p?.confirmation === 'MUMBAI_ALWAYS_FREE_ONLY' || promo) &&
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(p.reviewedAt) &&
     reviewed <= now && now - reviewed < 23 * hour &&
     new Date(reviewed).getUTCMonth() === now.getUTCMonth() && end - now > 5 * 60000,
@@ -33,6 +35,15 @@ function permit(env, now) {
     [p.balancedGBLeft, 50]]) {
     requireSafe(Number.isSafeInteger(value) && value >= minimum, 'Insufficient verified free allowance.');
   }
+  let targets;
+  if (env.OCI_INSPECT_TARGETS || promo) {
+    try { targets = JSON.parse(env.OCI_INSPECT_TARGETS); } catch { throw new Error('Invalid inspection targets.'); }
+    for (const field of ['compartment', 'subnet', 'image']) {
+      requireSafe(typeof targets?.[field] === 'string' && !(field in p && p[field] !== targets[field]),
+        'Permit conflicts with protected inspection targets.');
+      p[field] = targets[field];
+    }
+  }
   requireSafe(/^ocid1\.compartment\.oc1\.\.[a-z0-9]+$/.test(p.compartment) &&
     /^ocid1\.subnet\.oc1\.ap-mumbai-1\.[a-z0-9]+$/.test(p.subnet) &&
     /^ocid1\.image\.oc1\.ap-mumbai-1\.[a-z0-9]+$/.test(p.image), 'Invalid or non-Mumbai resource selection.');
@@ -40,7 +51,7 @@ function permit(env, now) {
   requireSafe(typeof key === 'string' && /^ssh-ed25519 [A-Za-z0-9+/]{68}$/.test(key) &&
     Buffer.from(key.slice(12), 'base64').subarray(0, 19).equals(
       Buffer.from('0000000b7373682d6564323535313900000020', 'hex')), 'Expected an Ed25519 public key without a comment.');
-  return p;
+  return { ...p, inspectedId: targets?.image };
 }
 
 async function inventory(auth, p, request) {
@@ -71,7 +82,7 @@ async function inventory(auth, p, request) {
     'Expected an existing private subnet in the target compartment.');
   const image = await get('images/' + p.image);
   requireSafe(image.id === p.image && image.lifecycleState === 'AVAILABLE' &&
-    image.compartmentId === null && image.listingType === 'NONE' &&
+    image.compartmentId === null && matchesListing(image, p.inspectedId) &&
     image.operatingSystem === 'Canonical Ubuntu' && /^24\.04( Minimal)?( aarch64)?$/.test(image.operatingSystemVersion) &&
     /^Canonical-Ubuntu-24\.04(-Minimal)?-aarch64-[0-9.-]+$/.test(image.displayName) &&
     Number.isSafeInteger(image.sizeInMBs) && image.sizeInMBs > 0 && image.sizeInMBs <= 51200,

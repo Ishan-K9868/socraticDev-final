@@ -183,4 +183,22 @@ environment. It contains resource identifiers only. With claims off, run
 Read-only Mumbai inventory on main. The successful listing status step reports
 NONE, null, omitted or skipped (no targets supplied). This checks the selected
 November 5 Ubuntu build and subnet without producing a launch receipt.
-Missing or null listing metadata blocks launch even if diagnostics pass.
+An omitted listing always blocks launch. Explicit null requires the image OCID
+from OCI_INSPECT_TARGETS, a null compartment, the exact November 5 platform
+build, version, size and internal storage metadata checked in image.mjs.
+This exception establishes identity only. It does not establish a price.
+
+### Optional Free Tier trial consent
+
+If the owner explicitly accepts promotional credit consumption on a non-upgraded
+Free Tier account, use MUMBAI_FREE_TIER_PROMO_OK as the permit confirmation
+instead of the zero-credit attestation. This accepts uncertainty about incidental
+credit use during the trial. Keep the same eligible A1 configuration and verify
+the remaining allowances, absence of other consumption and post-trial limits.
+Never upgrade or grant paid alternatives. There is no automatic billing cutoff
+in the script. The permit expiry limits launch attempts only.
+
+This mode requires OCI_INSPECT_TARGETS in the protected environment.
+Omit compartment, subnet and image from the permit to reuse those values.
+Conflicting IDs are rejected. The review digest binds the resolved IDs and
+consent. A change requires a new inspection before scheduled execution.
