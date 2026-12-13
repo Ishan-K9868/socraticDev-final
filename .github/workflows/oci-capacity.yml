@@ -1,0 +1,76 @@
+name: Mumbai A1 capacity watch
+
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Check OCI and notify if available (requires OCI_WATCH_ENABLED)
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: socraticdev-oci-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: >-
+      github.repository == 'Ishan-K9868/socraticDev-final' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || vars.OCI_WATCH_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+    env:
+      ALERT_TITLE: '[SocraticDev] Mumbai A1 capacity reported'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/oci-watch
+      - name: Test with synthetic data and ephemeral keys
+        run: node --test deploy/oci-watch/check.test.mjs
+      - name: Require opt-in for live runs
+        if: inputs.live && vars.OCI_WATCH_ENABLED != 'true'
+        run: |
+          echo "::error::OCI_WATCH_ENABLED must be true for a live run."
+          exit 1
+      - name: Pause while an alert is open
+        id: gate
+        if: github.event_name == 'schedule' || inputs.live
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" |
+            jq -r '.[] | select(.pull_request == null and .user.login == "github-actions[bot]" and .title == env.ALERT_TITLE) | .number')
+          if [[ -z "$open" ]]; then
+            echo "poll=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "An alert is open. Close it to resume monitoring."
+          fi
+      - name: Request capacity reports only
+        id: check
+        if: steps.gate.outputs.poll == 'true'
+        env:
+          OCI_WATCH_AD: ${{ secrets.OCI_WATCH_AD }}
+          OCI_WATCH_TENANCY: ${{ secrets.OCI_WATCH_TENANCY }}
+          OCI_WATCH_USER: ${{ secrets.OCI_WATCH_USER }}
+          OCI_WATCH_PRIVATE_KEY: ${{ secrets.OCI_WATCH_PRIVATE_KEY }}
+        run: node deploy/oci-watch/check.mjs
+      - name: Notify repository owner
+        if: steps.check.outputs.cpus == '1' || steps.check.outputs.cpus == '2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CPUS: ${{ steps.check.outputs.cpus }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$ALERT_TITLE" --body \
+            "@Ishan-K9868 Oracle reported Mumbai A1 capacity for $CPUS OCPU / $((CPUS * 6)) GB at $(date -u +'%F %T UTC'). Capacity can change immediately. Nothing was reserved or launched. Verify Always Free eligibility and remaining allowances before creating anything. Close this issue to resume polling."
