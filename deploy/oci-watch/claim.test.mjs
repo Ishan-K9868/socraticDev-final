@@ -181,3 +181,50 @@ for (const [label, change] of Object.entries({
     assert.equal(f.launches.length, 0);
   });
 }
+
+function pinned() {
+  const f = fixture();
+  const { image, subnet, compartment, ...permit } = f.permit;
+  f.env.OCI_INSPECT_TARGETS = JSON.stringify({ image, subnet, compartment });
+  f.env.OCI_CLAIM_PERMIT = JSON.stringify({ ...permit, confirmation: 'MUMBAI_FREE_TIER_PROMO_OK' });
+  Object.assign(f.db[image], {
+    displayName: 'Canonical-Ubuntu-24.04-aarch64-2026.11.05-0',
+    listingType: null, billableSizeInGBs: 3
+  });
+  return f;
+}
+
+test('verified null listing with protected targets and explicit promo consent', async () => {
+  const f = pinned();
+  await f.review();
+  assert.equal(f.launches.length, 0);
+  assert.match(await f.run(), /accepted/);
+  assert.equal(f.launches[0].sourceDetails.imageId, f.permit.image);
+  assert.equal(f.launches[0].createVnicDetails.subnetId, f.permit.subnet);
+});
+
+test('null listing fails closed on changed metadata, missing fields and changed targets', async () => {
+  for (const change of [{ listingType: undefined }, { listingType: 'COMMUNITY' }, { listingType: 'PAID' },
+    { compartmentId: 'custom' }, { sizeInMBs: 47693 }, { billableSizeInGBs: 4 }, { operatingSystemVersion: '24.04 Minimal' },
+    { displayName: 'Canonical-Ubuntu-24.04-aarch64-2026.11.05-1' }, { id: 'another' }]) {
+    const f = pinned();
+    await f.review();
+    Object.assign(f.db[f.permit.image], change);
+    await assert.rejects(f.run(), /platform image/);
+    assert.equal(f.launches.length + f.issues.length, 0);
+  }
+  for (const targets of [undefined, 'invalid', '{}', JSON.stringify({ ...fixture().permit, image: 'ocid1.image.oc1.ap-mumbai-1.changed' })]) {
+    const f = pinned();
+    await f.review();
+    f.env.OCI_INSPECT_TARGETS = targets;
+    await assert.rejects(f.run());
+    assert.equal(f.launches.length + f.issues.length, 0);
+  }
+});
+
+test('matching metadata alone cannot authorize a null listing', async () => {
+  const f = pinned();
+  delete f.env.OCI_INSPECT_TARGETS;
+  f.env.OCI_CLAIM_PERMIT = JSON.stringify({ ...f.permit, inspectedId: f.permit.image });
+  await assert.rejects(f.review(), /platform image/);
+});
