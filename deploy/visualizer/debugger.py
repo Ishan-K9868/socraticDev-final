@@ -95,11 +95,44 @@ class Snapshot:
             block = block.superblock
 
 
-def record():
+# One finish probe per live user frame. A recursive call has its own probe
+# even if every invocation returns to the same address.
+pending = {}
+lines = Path("main.cpp").read_text().splitlines()
+
+
+def emit(step):
     global count
     if count >= limit or events.tell() >= 7 << 20 or output.stat().st_size > 32768:
         Path("partial").touch()
         return False
+    events.write(json.dumps(dict(step, written=output.stat().st_size)) + "\n")
+    count += 1
+    return True
+
+
+class Result(gdb.FinishBreakpoint):
+    def __init__(self, frame, depth):
+        super().__init__(frame, internal=True)
+        self.silent = True
+        self.depth = depth
+        self.step = None
+
+    def out_of_scope(self):
+        pending.pop(self.depth, None)
+
+    def stop(self):
+        pending.pop(self.depth, None)
+        try:
+            value = self.return_value
+            if value is not None and value.type.code != gdb.TYPE_CODE_VOID and self.step:
+                emit(dict(self.step, returnValue=str(value)[:120]))
+        except (gdb.error, RuntimeError, ValueError):
+            pass  # Some ABIs don't expose a return register for this type.
+        return False
+
+
+def record():
     frame = gdb.newest_frame()
     line = frame.find_sal().line
     snap = Snapshot()
@@ -110,11 +143,22 @@ def record():
         if sal.symtab and sal.symtab.filename == "main.cpp":
             stack.append((frame.name() or "?").split("(")[0].split("::")[-1][:80])
         frame = frame.older()
-    events.write(json.dumps(dict(line=line, callStack=stack[::-1], variables=snap.variables,
-                                 heap=dict(roots=snap.roots, objects=list(snap.objects.values())),
-                                 written=output.stat().st_size)) + "\n")
-    count += 1
-    return True
+    step = dict(line=line, callStack=stack[::-1], variables=snap.variables,
+                heap=dict(roots=snap.roots, objects=list(snap.objects.values())))
+    depth = len(stack)
+    closing = 0 < line <= len(lines) and lines[line - 1].strip() == "}"
+    if 1 < depth < 80:
+        if depth not in pending:
+            try:
+                pending[depth] = Result(gdb.newest_frame(), depth)
+            except (gdb.error, RuntimeError, ValueError):
+                pass
+        probe = pending.get(depth)
+        if probe is not None:
+            if closing and probe.step and "return" in lines[probe.step["line"] - 1]:
+                return True
+            probe.step = step
+    return emit(step)
 
 
 def exited(event):

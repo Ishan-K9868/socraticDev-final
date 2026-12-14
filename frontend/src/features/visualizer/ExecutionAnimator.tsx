@@ -1,3 +1,5 @@
+import { buildFlow } from './flow';
+import { FlowView, VariableValue } from './FlowView';
 import { MemoryView } from './MemoryView';
 import { LiveCalls } from './LiveCalls';
 import { questions } from './questions';
@@ -32,11 +34,10 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit, sou
     useEffect(() => setPlaying(false), [visit]);
     const last = steps.length - 1;
     const step = steps[index];
-    const prev = steps[index - 1];
+    const flow = useMemo(() => buildFlow(trace, code), [trace, code]);
+    const moment = flow[index];
     const outputRef = useRef<HTMLPreElement>(null);
     const output = index === last ? trace.finalOutput : steps.slice(0, index + 1).map(s => s.output).join('');
-    const sameFrame = prev && prev.callStack.length === step.callStack.length &&
-        prev.callStack.every((frame, i) => frame === step.callStack[i]);
     const vars = Object.entries(step.variables);
     const changes = useMemo(() => {
         if (!watch) return [];
@@ -47,17 +48,10 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit, sou
             if (previous && previous.variables[watch] === event.variables[watch]
                 && previous.callStack.length === event.callStack.length
                 && previous.callStack.every((frame, j) => frame === event.callStack[j])) return [];
-            return [{ index: i, value: String(event.variables[watch]), frame: event.callStack.slice(-1)[0] }];
+            return [{ index: i, value: String(event.variables[watch]), frame: flow[i].frames.slice(-1)[0].label }];
         }).reverse();
-    }, [steps, index, watch]);
+    }, [steps, index, watch, flow]);
     const compiled = language === 'java' || language === 'cpp';
-    const active = step.callStack[step.callStack.length - 1] || 'program';
-    const eventTitle = !compiled || step.action === 'call' ? step.description
-        : step.action === 'return' ? `Return from ${active}`
-        : prev && prev.callStack.length > step.callStack.length ? `Resume ${active}`
-        : `Step through ${active}`;
-    const source = code.split('\n')[step.line - 1];
-
     function jump(to: number) {
         setPlaying(false);
         seek(Math.max(0, Math.min(last, to)));
@@ -69,7 +63,7 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit, sou
     useEffect(() => {
         if (!playing) return;
         if (index === last) { setPlaying(false); return; }
-        const id = setTimeout(() => seek(index + 1), 800 / speed);
+        const id = setTimeout(() => seek(index + 1), 1500 / speed);
         return () => clearTimeout(id);
     }, [index, last, playing, seek, speed]);
     useEffect(() => {
@@ -127,24 +121,17 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit, sou
                 }}>Step out</button>
                 <span>Click a source line to revisit it</span>
             </div>
-            <div className="vz-event">
-                <small>Line {step.line} · {step.action}</small>
-                <strong>{eventTitle}</strong>
-                <code>{source?.trim()}</code>
-            </div>
-            <h3>Call stack <span>{step.callStack.length}</span></h3>
-            <div className="vz-stack">
-                {step.callStack.map((name, i) => <span key={i}>{name === '<module>' ? 'Program' : name}</span>)}
-            </div>
+            <FlowView moment={moment} step={step} index={index} speed={speed} jump={jump}>
             <h3>Variables <span>{vars.length}</span></h3>
-            {vars.length ? <div className="vz-vars">{vars.map(([name, value]) => {
-                const changed = sameFrame && value !== prev.variables[name];
+            {vars.length ? <div className="vz-vars">{vars.map(([name]) => {
+                const changed = moment.changes.some(c => c.name === name || c.name.startsWith(name + '[') || c.name.startsWith(name + '.'));
                 return <div key={name} className={changed ? 'vz-updated' : ''}>
                     <button className="vz-watch" aria-pressed={watch === name} aria-label={'Watch ' + name}
                         onClick={() => setWatch(watch === name ? '' : name)}>{name}</button>
-                    <code>{changed && Object.prototype.hasOwnProperty.call(prev.variables, name) && <><del>{String(prev.variables[name])}</del> → </>}{String(value)}</code>
+                    <VariableValue name={name} step={step} previous={moment.previous} />
                 </div>;
             })}</div> : <p>No local values yet.</p>}
+            </FlowView>
             {watch && <div className="vz-history">
                 <h3>History · {watch} <button onClick={() => setWatch('')}>Close</button></h3>
                 {changes.length === 0 && <p>No recorded values yet.</p>}
@@ -152,10 +139,14 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit, sou
                     <span>#{item.index + 1} · {item.frame}</span><code>{item.value}</code>
                 </button>)}
             </div>}
-            <h3>Console</h3>
-            <pre ref={outputRef} className="vz-output">{output || <span>No output yet</span>}</pre>
         </div>
-        <div className="vz-bar vz-bottom"><Icon name="trace" /> {trace.meta?.engine === 'QuickJS' ? 'QuickJS · Assignments shown after update' : compiled ? `${trace.meta?.engine} · Before line · ${trace.meta?.duration_ms} ms` : 'CPython · Locals shown before each line'}</div>
+        <div className="vz-console">
+            <h3>Console {index === last && !trace.error && !trace.meta?.truncated && '· Final output'}</h3>
+            <pre ref={outputRef} aria-label="Console output" className={'vz-output' + (step.output ? ' vz-printed' : '')}>
+                {output || <span>{index === last && !trace.error && !trace.meta?.truncated ? 'No output' : 'No output yet'}</span>}
+            </pre>
+        </div>
+        <div className="vz-bar vz-bottom"><Icon name="trace" /> {trace.meta?.engine === 'QuickJS' ? 'QuickJS · Assignments shown after update' : compiled ? `${trace.meta?.engine} · ${trace.meta?.duration_ms} ms` : 'CPython · Line and function events'}</div>
         </>}
         </>}
     </div>;

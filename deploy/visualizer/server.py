@@ -98,14 +98,15 @@ def run(job, work):
             line = step["line"]
             source = lines[line - 1].strip()[:160] if 0 < line <= len(lines) else ""
             entering = bool(stack) and (len(stack) > len(previous) or stack[-1:] != previous[-1:] and len(stack) == len(previous))
-            action = "call" if entering else "return" if source.startswith("return") else "execute"
+            # A breakpoint on a return statement fires before the expression runs.
+            action = "return" if "returnValue" in step else "call" if entering else "execute"
             step.update(action=action, description=f"Enter {stack[-1]}" if entering else source or f"Line {line}")
             end = min(step.pop("written"), OUTPUT_LIMIT)
             if end > offset:
                 step["output"] = output[offset:end].decode(errors="replace")
                 offset = end
             steps.append(step)
-            previous = stack
+            previous = stack[:-1] if action == "return" else stack
         if steps and offset < len(output):
             steps[-1]["output"] = steps[-1].get("output", "") + output[offset:OUTPUT_LIMIT].decode(errors="replace")
     result["meta"]["truncated"] = clipped or status is None

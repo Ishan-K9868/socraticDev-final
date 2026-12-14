@@ -69,3 +69,11 @@ def test_isolation_failure_blocks_user_code(monkeypatch):
     result = trace("print(42)")
     assert result["error_code"] == "sandbox_blocked"
     assert not result["steps"] and not result["finalOutput"]
+
+
+def test_return_values_only_on_completed_returns():
+    result = trace("def square(x):\n    return x*x\nprint(square(square(3)))")
+    assert [s["returnValue"] for s in result["steps"] if "returnValue" in s] == ["9", "81"]
+    assert result["finalOutput"] == "81\n"
+    failed = trace("def bad():\n    return 1/0\nbad()")
+    assert all("returnValue" not in s for s in failed["steps"])
