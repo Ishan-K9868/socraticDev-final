@@ -29,6 +29,7 @@ SocraticDev is a full-stack learning workspace for developers that combines:
 - Socratic and build-oriented AI chat.
 - [Codebase Explorer](backend/EXPLORER.md) for repository uploads, dependency maps, impact analysis and Arena source navigation.
 - Interactive Dojo challenge modes.
+- [The Architect](frontend/src/features/architect/PLAN.md), a browser-based system design course with 12 guided suites, 36 missions, traffic replay and a free lab at `/architect`.
 - [Code Visualizer](frontend/src/features/visualizer/README.md) with local call graphs in ten languages and playback for Python, JavaScript, TypeScript, Java and C++.
 - Spaced repetition flashcards (SM-2), analytics, and gamification.
 

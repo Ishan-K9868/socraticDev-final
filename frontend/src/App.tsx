@@ -38,6 +38,7 @@ import {
 } from './pages';
 
 const CodeVisualizer = lazy(() => import('./features/visualizer/CodeVisualizer'));
+const Architect = lazy(() => import('./features/architect/Architect'));
 const Arena = lazy(() => import('./features/arena/Arena'));
 
 function App() {
@@ -110,6 +111,7 @@ function App() {
                     <Route path="/build" element={<BuildModePage />} />
                     <Route path="/learn" element={<LearningHub />} />
                     <Route path="/dojo" element={<DojoPage />} />
+                    <Route path="/architect/:mission?" element={<Suspense fallback={<Loader />}><Architect /></Suspense>} />
                     <Route path="/arena/:attempt?" element={<Suspense fallback={<Loader />}><Arena /></Suspense>} />
                     <Route path="/visualizer" element={<Suspense fallback={<Loader />}><CodeVisualizer /></Suspense>} />
                     <Route path="/srs" element={<SRSDashboard />} />
