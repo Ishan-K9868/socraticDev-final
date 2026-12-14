@@ -175,9 +175,15 @@ export async function run(env, request = fetch, clock = () => new Date()) {
   requireSafe(/^[0-9a-f]{40}$/.test(env.GITHUB_SHA), 'Missing workflow revision.');
   const lock = githubLock(env.GH_TOKEN, request);
   if (live) {
+    // Only an explicit owner dispatch can supplement cron. Normal manual
+    // inspections remain read-only. Both paths use the same review and lock.
+    const backup = env.GITHUB_EVENT_NAME === 'workflow_dispatch' &&
+      env.OCI_BACKUP_POLL === 'true' && env.OCI_BACKUP_ENABLED === 'true' && unattended &&
+      env.GITHUB_ACTOR === repo.split('/')[0] && env.GITHUB_RUN_ATTEMPT === '1' &&
+      env.GITHUB_REF_PROTECTED === 'true';
     requireSafe(env.OCI_CLAIM_ENABLED === (unattended ? 'unattended' : 'true') && env.OCI_WATCH_ENABLED !== 'true' &&
       env.GITHUB_REPOSITORY === repo && env.GITHUB_REF === 'refs/heads/main' &&
-      env.GITHUB_EVENT_NAME === 'schedule' && env.GH_TOKEN, 'Live scheduling guard failed.');
+      (env.GITHUB_EVENT_NAME === 'schedule' || backup) && env.GH_TOKEN, 'Live scheduling guard failed.');
     if (await lock.exists()) return 'Locked by a prior attempt. No OCI requests.';
   }
   const p = permit(env, clock());
@@ -232,6 +238,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const result = await run(process.env);
     console.log(result);
+    if (process.env.OCI_MODE === 'claim' && process.env.GITHUB_STEP_SUMMARY) {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+        '### Mumbai A1 · ' + (process.env.GITHUB_EVENT_NAME === 'schedule' ? 'Scheduled' : 'Backup') +
+        ' poll\n\n' + new Date().toISOString() + ' · ' + result + '\n');
+    }
     const digest = result.match(/OCI_CLAIM_REVIEW=([a-f0-9]{64})$/)?.[1];
     if (digest && process.env.GITHUB_STEP_SUMMARY) {
       const mode = process.env.OCI_UNATTENDED === 'true' ? 'Unattended' : 'One-day';

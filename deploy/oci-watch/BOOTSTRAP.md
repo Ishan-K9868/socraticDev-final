@@ -1,7 +1,7 @@
 # One private Mumbai A1 VM
 
 The [one-time workflow](../../.github/workflows/oci-claim.yml) is off by default.
-A manual run with the checkbox clear only tests synthetic data. No cloud login
+A manual run with all checkboxes clear only tests synthetic data. No cloud login
 is needed for that run. This is a bootstrap VM only. It has **no public IP**,
 installs no software and opens no ports. Plan private access and outbound
 connectivity separately before hosting anything.
@@ -22,7 +22,7 @@ in this tenancy. Stop the workflow before changing the account or quotas.
 Allow group SocraticBootstrap to read all-resources in tenancy where all {request.region='BOM', any {request.operation='GetResourceAvailability', request.operation='RequestSummarizedUsages'}}
 ```
 
-2. Run the one-time bootstrap manually on main with both checkboxes selected.
+2. Run the one-time bootstrap manually on main with **Include current billing** and **Inspect** selected. Leave **Live backup poll** off.
    The owner must see **Unattended inspection passed**. The summary shows a
    fresh review digest. Put that digest in the repository variable
    `OCI_CLAIM_REVIEW`. It binds the permit, targets, identity keys, domain,
@@ -47,6 +47,26 @@ of each UTC month are excluded. The issue lock below still applies even on an
 ambiguous response. GitHub can delay or disable schedules in inactive public
 repositories. Check the Actions page periodically.
 
+## Scheduling reliability
+
+GitHub can [delay or drop scheduled events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+A missed trigger produces no job to retry. Extra slots improve the odds but do not guarantee a cadence.
+Read the bootstrap step summary for the UTC outcome. A skipped capacity watch is expected during claims.
+
+**Upgrading an active setup** · Merge the reviewed change into main. Before any new launch,
+repeat step 2 above and replace the repository variable `OCI_CLAIM_REVIEW` with the new digest.
+The old digest intentionally blocks the changed code. No permit or API key replacement is needed
+if those values are unchanged. Verify that the next run contains a bootstrap result.
+A successful test alone does not prove a capacity check ran.
+
+The [independent backup](../oci-timer/README.md) is optional and disabled by default.
+It needs a separate clock and the repository variable `OCI_BACKUP_ENABLED=true`.
+The owner can also request one live backup poll on protected main by selecting **only**
+the first checkbox. It can launch a VM. An inspection cannot launch, and combining
+backup and inspection skips the bootstrap job. Neither reruns nor other actors qualify.
+All live polls share concurrency, billing, inventory, review, quota and launch locks.
+Retire the timer and remove both switches after an attempt.
+
 ## Questions to resolve before enabling either workflow
 
 Check the current [Always Free terms](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
@@ -58,7 +78,7 @@ zero estimate after promotion credits cannot establish the answers.
    sole subscribed region and home? Does its free allowance survive trial expiry?
 2. Does Oracle charge anything, including against promotional credits, for
    Cloud Shell, two IAM users in the existing free domain, API signing keys,
-   repeated CreateComputeCapacityReport (up to 96 scheduled calls/day), the
+   repeated CreateComputeCapacityReport (up to 192 scheduled calls/day plus up to 96 from optional backup dispatches), the
    inventory calls below, or unsuccessful launch requests?
 3. What are the monthly free A1 OCPU-hour and memory GB-hour allowances,
    the reset time, and the remaining amounts including pending usage? Can
@@ -195,7 +215,7 @@ policy on a 403.
 
 ## What happens next
 
-At minutes 17 and 47 UTC, the job checks capacity, preferring 2 OCPUs / 12 GB
+At minutes 7, 22, 37 and 52 of each UTC hour, the job checks capacity, preferring 2 OCPUs / 12 GB
 and allowing 1 OCPU / 6 GB. The one-day permit expires in under 23 hours or at the UTC
 month boundary. Expiry blocks new requests and does **not** turn off an existing
 VM. The job rejects missing, unknown or paid shape billing, nonempty or partial
