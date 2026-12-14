@@ -297,3 +297,41 @@ test('one-day approval cannot enable persistent launches', async () => {
   await assert.rejects(f.run(), /Inspect again/);
   assert.equal(f.launches.length + f.issues.length, 0);
 });
+
+async function backupFixture() {
+  const f = persistent();
+  await f.review();
+  Object.assign(f.env, {
+    GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_ACTOR: 'Ishan-K9868',
+    GITHUB_RUN_ATTEMPT: '1', GITHUB_REF_PROTECTED: 'true',
+    OCI_BACKUP_POLL: 'true', OCI_BACKUP_ENABLED: 'true'
+  });
+  return f;
+}
+
+test('missed schedule backup uses both sizes and shares the next cron lock', async () => {
+  const f = await backupFixture();
+  f.unavailable = [2, 1];
+  assert.equal(await f.run(), 'No capacity available.');
+  assert.equal(f.calls.filter(c => c.resource === 'computeCapacityReports').length, 2);
+  assert.equal(f.issues.length, 0);
+  f.unavailable = [2];
+  assert.match(await f.run(), /accepted/);
+  assert.equal(f.launches[0].shapeConfig.ocpus, 1);
+  Object.assign(f.env, { GITHUB_EVENT_NAME: 'schedule', OCI_BACKUP_POLL: 'false' });
+  assert.match(await f.run(), /Locked/);
+  assert.equal(f.launches.length, 1);
+});
+
+test('backup dispatch fails closed before any OCI call', async () => {
+  for (const overrides of [
+    {OCI_BACKUP_ENABLED: ''}, {OCI_BACKUP_POLL: 'false'}, {GITHUB_ACTOR: 'other'},
+    {GITHUB_RUN_ATTEMPT: '2'}, {GITHUB_REF_PROTECTED: 'false'}, {OCI_CLAIM_ENABLED: 'true'},
+    {OCI_WATCH_ENABLED: 'true'}, {GITHUB_EVENT_NAME: 'push'}, {GITHUB_REF: 'refs/heads/other'}
+  ]) {
+    const f = await backupFixture();
+    Object.assign(f.env, overrides);
+    await assert.rejects(f.run(), /scheduling guard/);
+    assert.equal(f.calls.length, 0);
+  }
+});

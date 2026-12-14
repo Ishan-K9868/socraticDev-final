@@ -1,9 +1,14 @@
 name: Mumbai A1 one-time bootstrap
 on:
   schedule:
-    - cron: '17,47 * * * *'
+    # Off the hour. The independent timer checks for missed runs.
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
     inputs:
+      backup_poll:
+        description: Live backup poll (owner only, requires unattended mode and OCI_BACKUP_ENABLED)
+        type: boolean
+        default: false
       unattended:
         description: Include current billing and quota checks in manual inspection
         type: boolean
@@ -37,14 +42,19 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             deploy/oci-watch
+            deploy/oci-timer
             .github/workflows
-      - run: node --test deploy/oci-watch/*.test.mjs
+      - run: node --test deploy/oci-watch/*.test.mjs deploy/oci-timer/*.test.mjs
   bootstrap:
     needs: test
     if: >-
       github.ref_protected == true && github.run_attempt == '1' &&
       vars.OCI_WATCH_ENABLED != 'true' &&
-      (github.event_name == 'schedule' || (inputs.inspect && github.actor == github.repository_owner))
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner &&
+        ((inputs.inspect && !inputs.backup_poll) ||
+         (inputs.backup_poll && !inputs.inspect && !inputs.unattended &&
+          vars.OCI_BACKUP_ENABLED == 'true' && vars.OCI_CLAIM_ENABLED == 'unattended'))))
     environment: oci-claim
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -61,8 +71,10 @@ jobs:
       - name: Check eligibility and enforce a single attempt
         env:
           GH_TOKEN: ${{ github.token }}
-          OCI_UNATTENDED: ${{ (github.event_name == 'schedule' && vars.OCI_CLAIM_ENABLED == 'unattended') || (github.event_name == 'workflow_dispatch' && inputs.unattended) }}
-          OCI_MODE: ${{ github.event_name == 'schedule' && 'claim' || 'inspect' }}
+          OCI_BACKUP_POLL: ${{ inputs.backup_poll || false }}
+          OCI_BACKUP_ENABLED: ${{ vars.OCI_BACKUP_ENABLED }}
+          OCI_UNATTENDED: ${{ ((github.event_name == 'schedule' || inputs.backup_poll) && vars.OCI_CLAIM_ENABLED == 'unattended') || (github.event_name == 'workflow_dispatch' && inputs.unattended) }}
+          OCI_MODE: ${{ (github.event_name == 'schedule' || inputs.backup_poll) && 'claim' || 'inspect' }}
           OCI_WATCH_ENABLED: ${{ vars.OCI_WATCH_ENABLED }}
           OCI_CLAIM_REVIEW: ${{ vars.OCI_CLAIM_REVIEW }}
           OCI_CLAIM_ENABLED: ${{ vars.OCI_CLAIM_ENABLED }}
