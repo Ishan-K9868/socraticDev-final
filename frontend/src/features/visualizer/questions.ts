@@ -14,9 +14,10 @@ export function questions(trace: ExecutionTrace): Question[] {
     const all: Question[] = [];
     const used = new Set<string>();
     const python = trace.meta?.engine === 'python_deterministic';
+    const debuggerTrace = / · (JDI|GDB)$/.test(trace.meta?.engine || '');
     for (let i = 1; i < trace.steps.length; i++) {
         const before = trace.steps[i - 1], after = trace.steps[i];
-        if (python ? before.action !== 'assign' : after.action !== 'assign') continue;
+        if (!debuggerTrace && (python ? before.action !== 'assign' : after.action !== 'assign')) continue;
         if (before.callStack.length !== after.callStack.length || !before.callStack.every((n,j) => after.callStack[j] === n)) continue;
         const changes = Object.entries(after.variables).map(([name, value]) =>
             ({ name, old: String(before.variables[name]), value: String(value) }));
@@ -25,14 +26,14 @@ export function questions(trace: ExecutionTrace): Question[] {
             const old = before.heap?.objects.find(n => n.id === o.id);
             if (!name || !old) continue;
             for (const [key, value] of o.entries) {
-                changes.push({ name: name + (o.kind === 'array' ? '[' + key + ']' : '.' + key),
+                changes.push({ name: name + (o.kind !== 'object' ? '[' + key + ']' : '.' + key),
                     value, old: old.entries.find(e => e[0] === key)?.[1] ?? '' });
             }
         }
         const change = changes.find(c => c.old !== c.value && /^-?\d{1,8}$/.test(c.value) && /^-?\d{1,8}$/.test(c.old));
         if (!change) continue;
         const { name, old, value } = change;
-        const line = python ? before.line : after.line;
+        const line = python || debuggerTrace ? before.line : after.line;
         if (used.has(name + value)) continue;
         used.add(name + value);
         const candidates = [...new Set([value, old, String(+value + 1), String(+value - 1), String(+value + 2)])].slice(0, 4);

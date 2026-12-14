@@ -86,7 +86,7 @@ const steps = [
     {
         number: '04',
         title: 'Visualize & Debug',
-        description: 'Explore call graphs in ten languages. Replay Python, JavaScript, TypeScript and learning subsets of Java and C++ to see how each step changes your variables.',
+        description: 'Explore call graphs in ten languages. Replay Python, JavaScript, TypeScript, Java and C++ to see how each step changes your variables.',
         icon: (
             <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
@@ -108,6 +108,12 @@ const steps = [
         color: 'primary',
     },
 ];
+
+function StepReveal({ children }: { children: (visible: boolean) => React.ReactNode }) {
+    const ref = useRef(null);
+    const visible = useInView(ref, { once: true, amount: 0.2, margin: "0px 0px -200px 0px" });
+    return <div className="relative" ref={ref}>{children(visible)}</div>;
+}
 
 function HowItWorksSection() {
     const prefersReducedMotion = useReducedMotion();
@@ -169,12 +175,9 @@ function HowItWorksSection() {
 
                 {/* Steps */}
                 <div className="max-w-4xl mx-auto">
-                    {steps.map((step, index) => {
-                        const stepRef = useRef(null);
-                        const stepInView = useInView(stepRef, { once: true, amount: 0.2, margin: "0px 0px -200px 0px" });
-
-                        return (
-                            <div key={step.number} className="relative" ref={stepRef}>
+                    {steps.map((step, index) => (
+                        <StepReveal key={step.number}>
+                            {stepInView => <>
                                 {/* Connector line */}
                                 {index < steps.length - 1 && (
                                     <motion.div
@@ -257,9 +260,9 @@ function HowItWorksSection() {
                                         </p>
                                     </div>
                                 </motion.div>
-                            </div>
-                        );
-                    })}
+                            </>}
+                        </StepReveal>
+                    ))}
                 </div>
             </div>
 

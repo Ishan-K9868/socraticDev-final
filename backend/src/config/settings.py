@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     visualizer_ai_fallback_enabled: bool = False
     visualizer_execution_enabled: bool = True
     visualizer_execution_allow_in_production: bool = True
+    visualizer_compiler_socket: str = "/ipc/visualizer.sock"
     visualizer_max_code_chars: int = 50000
     visualizer_isolation_mode: str = "linux-seccomp"
     visualizer_default_max_steps: int = 1000

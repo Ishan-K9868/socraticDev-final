@@ -247,6 +247,98 @@ ${indent('    ')}
 }`;
         return body + '\nconsole.log(alias);';
     }
+    if (language === 'java' || language === 'cpp') {
+        const java = language === 'java';
+        if (sample === 'frequency') return java ? `import java.util.*;
+
+public class Frequency {
+    public static void main(String[] args) {
+        Scanner in = new Scanner(System.in);
+        int n = in.nextInt();
+        Map<Integer, Integer> counts = new HashMap<>();
+        for (int i = 0; i < n; i++) {
+            int value = in.nextInt();
+            counts.merge(value, 1, Integer::sum);
+        }
+        System.out.println(new TreeMap<>(counts));
+    }
+}` : `#include <iostream>
+#include <map>
+using namespace std;
+
+int main() {
+    int n;
+    if (!(cin >> n)) return 1;
+    map<int, int> counts;
+    for (int i = 0; i < n; ++i) {
+        int value;
+        if (!(cin >> value)) return 1;
+        counts[value]++;
+    }
+    for (auto [key, count] : counts) {
+        cout << key << " -> " << count << endl;
+    }
+}`;
+        const list = sample === 'list';
+        const body = list ? `Node tail = new Node(8);
+Node head = new Node(3);
+head.next = tail;
+Node middle = new Node(5);
+middle.next = tail;
+head.next = middle;
+Node cursor = head;
+while (cursor != null) {
+    System.out.println(cursor.value);
+    cursor = cursor.next;
+}` : `Node root = new Node(6);
+root.left = new Node(2);
+root.right = new Node(9);
+root.left.right = new Node(4);
+root.right.left = new Node(7);
+Node leaf = root.left.right;
+leaf.value++;
+System.out.println(leaf.value);`;
+        const indent = (text: string, pad: string) => text.split('\n').map(line => pad + line).join('\n');
+        if (java) return `class Node {
+    int value;
+    Node ${list ? 'next' : 'left, right'};
+    Node(int value) { this.value = value; }
+}
+
+public class Main {
+    public static void main(String[] args) {
+${indent(body, '        ')}
+    }
+}`;
+        const cpp = list ? `Node* tail = new Node(8);
+Node* head = new Node(3);
+head->next = tail;
+Node* middle = new Node(5);
+middle->next = tail;
+head->next = middle;
+Node* cursor = head;
+while (cursor != nullptr) {
+    std::cout << cursor->value << std::endl;
+    cursor = cursor->next;
+}` : `Node* root = new Node(6);
+root->left = new Node(2);
+root->right = new Node(9);
+root->left->right = new Node(4);
+root->right->left = new Node(7);
+Node* leaf = root->left->right;
+leaf->value++;
+std::cout << leaf->value << std::endl;`;
+        return `#include <iostream>
+struct Node {
+    int value;
+    Node *${list ? 'next = nullptr' : 'left = nullptr, *right = nullptr'};
+    explicit Node(int v) : value(v) {}
+};
+
+int main() {
+${indent(cpp, '    ')}
+}`;
+    }
     if (sample === 'list') return python ? `tail = {"value": 8, "next": None}
 head = {"value": 3, "next": tail}
 middle = {"value": 5, "next": tail}

@@ -1,4 +1,3 @@
-import { interpret } from './classroom';
 import { Parser, Language, type Node } from 'web-tree-sitter';
 import core from 'web-tree-sitter/tree-sitter.wasm?url';
 import python from 'tree-sitter-wasms/out/tree-sitter-python.wasm?url';
@@ -141,7 +140,7 @@ self.onmessage = async ({ data }: MessageEvent<{ code: string; mode: string; lan
         parser.setLanguage(await Language.load(grammars[data.language]));
         const tree = parser.parse(data.code);
         if (!tree) throw new Error('Unable to parse this snippet.');
-        self.postMessage({ result: data.mode === 'execution' ? interpret(tree.rootNode, data.language === 'java') : graph(tree.rootNode, data.language) });
+        self.postMessage({ result: graph(tree.rootNode, data.language) });
     } catch (e) {
         self.postMessage({ error: e instanceof Error ? e.message : 'Could not load this grammar.' });
     }

@@ -188,3 +188,23 @@
 @media (prefers-reduced-motion: reduce) {
     .vz .react-flow__edge.animated path { animation: none; }
 }
+
+.vz-input { border-top: 1px solid var(--stroke); background: var(--surface); }
+.vz-input .vz-bar { padding: 4px 14px 4px 5px; }
+.vz-input label { color: var(--muted); font-size: 12px; cursor: pointer; }
+.vz-input textarea {
+    display: block; width: 100%; box-sizing: border-box; height: clamp(60px, 12vh, 120px);
+    resize: none; padding: 10px 16px; font: 14px/1.5 var(--mono);
+    color: var(--ink); background: var(--soft); border: 0; outline-color: var(--accent);
+}
+.vz-direct .vz-output, .vz-empty pre { text-align: left; font: 13px/1.65 var(--mono); }
+.vz-direct .vz-output { max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px 0; }
+@media (max-width: 480px) {
+    .vz-input button small { display: none; }
+    .vz-input .vz-bar { padding-inline: 0 8px; }
+}
+.vz-map-head { display: grid; grid-template-columns: 38% 1fr; padding: 16px 8px 6px; border-bottom: 1px solid var(--stroke); font: 12px system-ui; color: var(--muted); }
+.vz-bars > div { grid-template-columns: 38% 24% 1fr; align-items: center; }
+.vz-track { display: block; height: 9px; margin-left: 12px; background: var(--soft); border-radius: 5px; overflow: hidden; }
+.vz-track > span { display: block; height: 100%; background: var(--green); border-radius: inherit; }
+.vz-delta .vz-track > span { background: var(--accent); }

@@ -1,4 +1,4 @@
-"""Deterministic Python code analysis for visualizer modes."""
+"""Python analysis and dispatch to the dedicated compiler service."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from ..config.settings import settings
+from .compiled_visualizer import execute_compiled
 
 AnalyzerMode = Literal["graph", "execution"]
 
@@ -355,6 +356,7 @@ class VisualizerAIService:
     def __init__(self) -> None:
         # A trace subprocess can consume up to 256 MiB. Bound concurrent runners per API worker.
         self._execution_slots = asyncio.Semaphore(2)
+        self._compiler_slot = asyncio.Semaphore(1)
 
     async def analyze(
         self,
@@ -363,12 +365,15 @@ class VisualizerAIService:
         language: str,
         max_steps: int = settings.visualizer_default_max_steps,
         timeout_ms: int = settings.visualizer_default_timeout_ms,
+        stdin: str = "",
+        record_trace: bool = True,
     ) -> Dict[str, Any]:
         started = time.perf_counter()
 
         normalized_language = (language or "").strip().lower()
-        if normalized_language != "python":
-            raise ValueError("Visualizer currently supports only Python")
+        compiled = mode == "execution" and normalized_language in {"java", "cpp"}
+        if normalized_language != "python" and not compiled:
+            raise ValueError("Server execution supports Python, Java and C++. Use local mode for call graphs.")
         if mode not in {"graph", "execution"}:
             raise ValueError("Invalid mode")
         if not code.strip():
@@ -378,6 +383,13 @@ class VisualizerAIService:
 
         max_steps = max(1, min(int(max_steps), settings.visualizer_max_steps_cap))
         timeout_ms = max(100, min(int(timeout_ms), settings.visualizer_max_timeout_ms))
+
+        if compiled:
+            if self._compiler_slot.locked():
+                return {"steps": [], "finalOutput": "", "error": "Compiler busy. Try again shortly.",
+                        "error_code": "sandbox_blocked"}
+            async with self._compiler_slot:
+                return await execute_compiled(normalized_language, code, stdin, record_trace, max_steps, timeout_ms)
 
         try:
             if mode == "graph":

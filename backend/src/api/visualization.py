@@ -34,6 +34,8 @@ class VisualizerAnalyzeRequest(BaseModel):
     max_steps: int = settings.visualizer_default_max_steps
     timeout_ms: int = settings.visualizer_default_timeout_ms
     allow_execution: Optional[bool] = None
+    stdin: str = Field("", max_length=32768)
+    record_trace: bool = True
 
 
 @router.post("/graph")
@@ -119,12 +121,15 @@ async def analyze_visualizer_code(request: VisualizerAnalyzeRequest):
             language=request.language,
             max_steps=request.max_steps,
             timeout_ms=request.timeout_ms,
+            stdin=request.stdin,
+            record_trace=request.record_trace,
         )
         meta = payload.get("meta") if isinstance(payload, dict) else None
         if isinstance(meta, dict):
             meta["policy"] = {
                 "execution_enabled": execution_enabled,
-                "isolation_mode": settings.visualizer_isolation_mode,
+                "isolation_mode": "compiler-container" if request.language.lower().strip() in {"java", "cpp"}
+                                  else settings.visualizer_isolation_mode,
             }
         logger.info("Visualizer analyze succeeded", extra={"mode": request.mode, "language": request.language})
         return payload

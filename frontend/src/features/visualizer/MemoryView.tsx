@@ -76,16 +76,25 @@ export function MemoryView({ trace, index, jump }: { trace: ExecutionTrace; inde
                 const names = Object.keys(heap.roots).filter(n => heap.roots[n] === o.id);
                 const old = prev?.objects.find(item => item.id === o.id);
                 const array = o.kind === 'array';
+                const map = o.kind === 'map';
+                const scale = map && o.entries.every(([, v]) => /^\d{1,12}$/.test(v))
+                    ? Math.max(1, ...o.entries.map(([, v]) => Number(v))) : 0;
                 return <section className="vz-object" key={o.id}>
                     <div><b>@{o.id}</b> {names.join(' = ') || o.kind} {names.length > 1 && <small>Shared reference</small>}</div>
-                    <div className={array ? 'vz-cells' : 'vz-fields'}>
+                    {map && <div className="vz-map-head"><span>Key</span><span>Value</span></div>}
+                    <div className={array ? 'vz-cells' : scale ? 'vz-fields vz-bars' : 'vz-fields'}>
                         {o.entries.map(([key, value, ref], i) => {
                             const last = old?.entries.find(item => item[0] === key)?.[1];
-                            const occurrence = o.entries.slice(0, i).filter(e => e[1] === value).length;
-                            return <motion.div key={array ? value + '/' + occurrence : key} layout={reduced ? false : 'position'}
+                            const label = array ? value : key;
+                            const occurrence = o.entries.slice(0, i).filter(e => e[array ? 1 : 0] === label).length;
+                            return <motion.div key={label + '/' + occurrence} layout={reduced ? false : 'position'}
                                 transition={{ duration: .25 }} className={value !== last ? 'vz-delta' : ''}>
                                 <small>{key}</small>
                                 <code>{!array && last !== undefined && last !== value && <del>{last} → </del>}{ref ? '→ ' : ''}{value}</code>
+                                {scale > 0 && <span className="vz-track" aria-hidden="true">
+                                    <motion.span initial={false} animate={{ width: (100 * Number(value) / scale) + '%' }}
+                                        transition={{ duration: reduced ? 0 : .24 }} />
+                                </span>}
                             </motion.div>;
                         })}
                         {!o.entries.length && <small>Empty</small>}

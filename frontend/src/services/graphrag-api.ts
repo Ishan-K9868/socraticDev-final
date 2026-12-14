@@ -89,6 +89,8 @@ export interface VisualizerAnalyzeRequest {
   max_steps?: number;
   timeout_ms?: number;
   allow_execution?: boolean;
+  stdin?: string;
+  record_trace?: boolean;
 }
 
 export interface Project {
@@ -191,7 +193,7 @@ class GraphRAGAPIClient {
     this.client.interceptors.response.use(
       (response) => response,
       async (error: AxiosError) => {
-        const config = error.config as any;
+        const config = error.config as (typeof error.config & { retry?: number }) | undefined;
         
         // Retry logic for network errors
         if (!config || axios.isCancel(error) || config.url === '/api/visualization/analyze') {
@@ -223,7 +225,7 @@ class GraphRAGAPIClient {
 
   private handleError(error: AxiosError): Error {
     if (error.response) {
-      const detail = (error.response.data as any)?.detail;
+      const detail = (error.response.data as { detail?: string | { message?: string } })?.detail;
       const message = typeof detail === 'string'
         ? detail
         : detail?.message || error.message;
@@ -348,7 +350,7 @@ class GraphRAGAPIClient {
 
   async analyzeVisualizer(request: VisualizerAnalyzeRequest, signal?: AbortSignal) {
     // Never retry execution against alternate origins or replay code after a network failure.
-    const response = await this.client.post('/api/visualization/analyze', request, { signal, timeout: 12000 });
+    const response = await this.client.post('/api/visualization/analyze', request, { signal, timeout: 32000 });
     return response.data;
   }
 

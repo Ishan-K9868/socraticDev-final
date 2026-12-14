@@ -15,7 +15,7 @@ export function readHeap(raw: unknown): Heap | undefined {
             if (!Array.isArray(item) || typeof item[0] !== 'string' || typeof item[1] !== 'string') continue;
             entries.push([item[0].slice(0, 40), item[1].slice(0, 52), typeof item[2] === 'string' ? item[2].slice(0, 7) : null]);
         }
-        objects.push({ id: obj.id, kind: obj.kind === 'array' ? 'array' : 'object', entries, partial: !!obj.partial });
+        objects.push({ id: obj.id, kind: obj.kind === 'array' || obj.kind === 'map' ? obj.kind : 'object', entries, partial: !!obj.partial });
     }
     const roots: Record<string, string> = Object.create(null);
     for (const [name, id] of Object.entries(raw.roots).slice(0, 50)) {

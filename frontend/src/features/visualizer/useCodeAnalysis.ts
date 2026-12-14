@@ -46,6 +46,7 @@ function sanitizeTrace(raw: Partial<ExecutionTrace>): ExecutionTrace {
 
     return {
         steps,
+        stderr: typeof raw?.stderr === 'string' ? raw.stderr : undefined,
         finalOutput: typeof raw?.finalOutput === 'string' ? raw.finalOutput : '',
         error: typeof raw?.error === 'string' ? raw.error : undefined,
         error_code: typeof raw?.error_code === 'string' ? raw.error_code : undefined,
@@ -55,7 +56,7 @@ function sanitizeTrace(raw: Partial<ExecutionTrace>): ExecutionTrace {
 
 export function localAnalysis(mode: AnalysisMode, language: LanguageId, code: string, signal: AbortSignal) {
     return new Promise<CallGraph | ExecutionTrace>((resolve, reject) => {
-        const worker = mode === 'graph' || language === 'java' || language === 'cpp'
+        const worker = mode === 'graph'
             ? new Worker(new URL('./graph.worker.ts', import.meta.url), { type: 'module' })
             : new Worker(new URL('./trace.worker.ts', import.meta.url), { type: 'module' });
         const stop = () => {
@@ -96,7 +97,7 @@ export function useCodeAnalysis() {
         setIsAnalyzing(false);
     }, []);
 
-    const analyze = useCallback(async (mode: AnalysisMode, language: LanguageId, code: string) => {
+    const analyze = useCallback(async (mode: AnalysisMode, language: LanguageId, code: string, stdin = '', record = true) => {
         reset(false);
         if (!code.trim()) return setError('Enter some code first.');
         if (code.length > MAX_CHARS) return setError('Use a snippet of up to 50,000 characters.');
@@ -106,14 +107,16 @@ export function useCodeAnalysis() {
         setIsAnalyzing(true);
         if (mode === 'execution') setExecutionTrace(null);
         try {
-            const result = mode === 'execution' && language === 'python'
+            const compiled = language === 'java' || language === 'cpp';
+            const result = mode === 'execution' && (language === 'python' || compiled)
                 ? sanitizeTrace(await graphragAPI.analyzeVisualizer({
-                    mode, language, code, max_steps: MAX_STEPS, timeout_ms: TIMEOUT_MS, allow_execution: true,
+                    mode, language, code, max_steps: MAX_STEPS, timeout_ms: compiled ? 8000 : TIMEOUT_MS, allow_execution: true,
+                    ...(compiled && { stdin, record_trace: record }),
                 }, signal))
                 : await localAnalysis(mode, language, code, signal);
             if (signal.aborted) return;
             if ('nodes' in result) setCallGraph(result);
-            else if (result.steps.length) {
+            else if (result.steps.length || (compiled && !record && (!result.error || result.finalOutput))) {
                 setExecutionTrace(result);
                 recordVisualizerRun({ success: !result.error && !result.meta?.truncated });
             }

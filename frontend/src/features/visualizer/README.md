@@ -6,10 +6,11 @@ Open `/visualizer`. The checkout example starts with a local graph. Select a nod
 | --- | --- | --- |
 | Python | Local Tree-sitter | CPython on the configured API |
 | JavaScript and TypeScript | Local Tree-sitter | QuickJS in a disposable browser worker |
-| Java and C++ | Local Tree-sitter | Local interpreter for a learning subset |
+| Java | Local Tree-sitter | OpenJDK 21 and Java Debug Interface (JDI) |
+| C++ | Local Tree-sitter | GCC C++20 and GDB |
 | C, C#, Go, Rust and Ruby | Local Tree-sitter | Graph only |
 
-The editor keeps one draft per language while the page stays mounted. No source code is saved to the learning event log. Switching languages never runs a program. Python execution sends source to the configured server. Keep credentials out of snippets.
+The editor keeps one draft per language while the page stays mounted. No source code is saved to the learning event log. Switching languages never runs a program. Python, Java and C++ send source to the configured server on Run. The compiler also receives any standard input. Keep credentials out of snippets.
 
 ## Reading a trace
 
@@ -32,14 +33,37 @@ The editor keeps one draft per language while the page stays mounted. No source 
 
 `trace.worker.ts` transforms synchronous JavaScript with Babel and runs it inside a QuickJS WebAssembly context. TypeScript types are erased without type checking. The guest has no browser or Node bindings. Use self-contained programs without imports, async functions or generators. Object displays are bounded previews. Instrumentation can affect unusual scope, proxy and reflection behavior. QuickJS limits include a 24 MiB heap, a 512 KiB stack and a three-second interrupt budget. A separate worker deadline covers loading and transformation. Large grammars and the JS tracer are fetched on demand.
 
-Java and C++ playback uses `classroom.ts`, a bounded syntax-tree interpreter running in the local parser worker. Use a single file with a main entry point, functions, decimal integers, booleans, simple strings, control flow and one-dimensional arrays. The C++ subset also supports basic vectors. Examples include recursion and insertion sort. This is a teaching interpreter with simplified semantics. It does not perform compiler type checking or reproduce JVM or native execution. Avoid floating point, overflow, pointers, custom types, overloads, external libraries and concurrency. Unsupported syntax can stop playback or behave differently from a compiler.
-
 Python traces require Linux, libseccomp.so.2 and kernel support for seccomp filters. `visualizer_runner.py` is executed in a fresh isolated CPython process with a clean environment and a narrow syscall allowlist. The runner drops root privileges, preloads allowed modules, constrains CPU time, address space, file size and descriptors, and blocks file opening, networking and process creation before compiling user code. Failure to apply the policy blocks execution. Use the Linux backend container on other operating systems. The server permits two concurrent traces per API worker and enforces an eight MiB snapshot budget. Cancelling discards the client result. The server may continue up to its execution limit.
 
 The worker shares the host kernel. Require suitable authentication and external rate limits before internet exposure. Keep the existing API execution flags disabled in environments where the risk is unacceptable.
 
 UI defaults are 50,000 source characters, 1,000 recorded steps, 32,768 output characters and a three-second execution budget. The server can impose tighter limits.
 
+## Java and C++ execution
+
+At the repository root, run `docker compose up -d --build`. The API connects to a dedicated compiler container over a shared Unix socket. There is no network listener to configure. Rebuild the compiler after changing `deploy/visualizer`. The UI displays setup guidance if the worker is unavailable.
+
+For a Linux development API outside Compose, start the worker separately from the repository root. The directory should only be accessible to the development user and the container.
+
+```sh
+docker build -t socratic-compiler deploy/visualizer
+mkdir -p "$HOME/.socratic-compiler"
+chmod 700 "$HOME/.socratic-compiler"
+docker run -d --rm --name socratic-compiler --init --network none --read-only \
+  --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+  --tmpfs /tmp:rw,exec,nosuid,size=128m --memory 896m --pids-limit 96 \
+  -v "$HOME/.socratic-compiler:/ipc" socratic-compiler
+export VISUALIZER_COMPILER_SOCKET="$HOME/.socratic-compiler/visualizer.sock"
+```
+
+Start the API in the same shell. For rootless Docker, map the socket directory to the container user or use Compose. Both server-side execution switches apply in production. Use a trusted personal deployment. The compiler supports arbitrary native programs. Jobs share the worker OS and user, and this setup is unsuitable for hostile multi-tenant submissions.
+
+- Enter a single source file with a top-level Java class containing `public static void main(String[] args)` or a C++ `main`. Standard libraries are available. External dependencies, network access and interactive prompts are outside this workflow. Select **Frequency map** to try prefilled input, or paste your own under **Standard input**.
+- Leave **Record playback** checked to capture source-line stops, local values, stacks and memory. Uncheck it and choose **Run program** for a direct run with final output and diagnostics. Direct runs skip the debugger and the step cap.
+- Debugger locations represent executable lines, so keep statements on separate lines. Calls inside libraries, optimized or synthetic code, globals, uninitialized variables and thread interleaving may be missing or appear differently. Buffered output may appear only on exit. Use `std::endl` to flush C++ output during playback.
+- Memory covers current-frame objects, fields, arrays, common Java collections and STL containers with GDB pretty-printers. Previews are bounded. Pointer addresses can be reused. A successful run can contain types the visualizer cannot expand.
+- One job runs at a time. Compilation allows 15 seconds, followed by up to 8 seconds in the UI for execution, including debugger time. Traces stop at 1,000 steps or the snapshot limit. Console output is capped at 32 KiB. Cancel discards the response while the worker finishes or times out.
+
 ## Verification
 
-Run `python -m pytest tests/test_visualizer_trace.py` from the backend environment. From the frontend, run `npm run build`, then `npm run preview` with `GRAPH_API_TARGET` set to the local API origin. Use `VISUALIZER_URL=http://127.0.0.1:4173/visualizer python e2e/visualizer.py` with Playwright and Chromium installed. The suite runs self-contained samples on the configured Python server.
+Run `python -m pytest tests/test_visualizer_trace.py tests/test_visualizer_compiled.py` from the backend environment. The compiler integration tests run when the worker socket is present. From the frontend, run `npm run build`, then `npm run preview` with `GRAPH_API_TARGET` set to the local API origin. Use `VISUALIZER_URL=http://127.0.0.1:4173/visualizer python e2e/visualizer.py` with Playwright and Chromium installed. The suite runs self-contained samples on the configured Python server.

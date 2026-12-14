@@ -29,7 +29,7 @@ SocraticDev is a full-stack learning workspace for developers that combines:
 - Socratic and build-oriented AI chat.
 - [Codebase Explorer](backend/EXPLORER.md) for repository uploads, dependency maps, impact analysis and Arena source navigation.
 - Interactive Dojo challenge modes.
-- [Code Visualizer](frontend/src/features/visualizer/README.md) with local call graphs in ten languages and playback for Python, JavaScript, TypeScript and educational subsets of Java and C++.
+- [Code Visualizer](frontend/src/features/visualizer/README.md) with local call graphs in ten languages and playback for Python, JavaScript, TypeScript, Java and C++.
 - Spaced repetition flashcards (SM-2), analytics, and gamification.
 
 Primary target users:
@@ -55,6 +55,8 @@ docker compose up -d --build
 Open [SocraticDev](http://localhost:5173/app). Choose **Project**, import a folder, ZIP or public GitHub URL, then open **Graph → Search code**. Ask “Where are uploads validated?” or enter an identifier. Select a file and choose **Find similar files** to explore related implementations.
 
 The first start downloads [EmbeddingGemma](https://ollama.com/library/embeddinggemma) into a persistent Docker volume. If the Ollama registry is unavailable, the installer checks the SHA-256 digest of a pinned [Docker Hub Q8_0 model](https://hub.docker.com/r/ai/embeddinggemma) before importing it. Review the [Gemma terms](https://ai.google.dev/gemma/terms). No API key or GPU is required for search. Indexing runs on the machine hosting Docker. Imports, dependency maps and keyword search stay usable during download or model outages. See [search, storage and troubleshooting](backend/EXPLORER.md).
+
+The `compiler` service provides OpenJDK 21 and GCC C++20 for the visualizer. It starts with the root Compose stack. For a local API outside Compose, see the [compiler setup](frontend/src/features/visualizer/README.md#java-and-c-execution).
 
 Set `SOCRATIC_PORT` to choose a different localhost port. Stop with `docker compose down` to preserve your volumes. Use this stack on a trusted personal machine. Its only published port is the loopback web UI. It does not include production authentication or a public sandbox. The graph in **Arena** works with saved drafts. Running untrusted submissions and using generative chat require the [separate Arena setup](backend/ARENA.md). The stack does not mount the host Docker socket.
 

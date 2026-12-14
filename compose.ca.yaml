@@ -4,6 +4,9 @@ services:
   web:
     build:
       secrets: [ca]
+  compiler:
+    build:
+      secrets: [ca]
   api:
     build:
       secrets: [ca]

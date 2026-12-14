@@ -1,7 +1,7 @@
-"""Exercise the visualizer against Vite and the configured Python analyzer.
+"""Exercise the visualizer against Vite and the configured execution services.
 
 VISUALIZER_URL=http://127.0.0.1:5173/visualizer python e2e/visualizer.py
-Requires Playwright for Python, Chromium and a local Python backend.
+Requires Playwright for Python, Chromium and the API with the compiler service connected.
 """
 import os
 import re
@@ -100,13 +100,13 @@ def exercise(page):
         if lang in ("cpp", "java"):
             click("Live graph")
             expect(loc(".vz-focused")).to_contain_text("main")
-            slider.fill("8")
+            slider.fill("7")
             expect(loc(".vz-focused")).to_contain_text("factorial")
             expect(loc(".vz-focused")).to_contain_text("4×")
             click("First step")
             expect(loc(".vz-symbol[title=factorial]")).to_contain_text("0×")
             click("State")
-    assert len(requests) == 2, requests
+    assert len(requests) == 6, requests
 
     edit("let n: number = 0; while (true) n++;")
     run()
@@ -131,7 +131,7 @@ def exercise(page):
     expect(loc(".vz-warning")).to_contain_text("stopped")
     click("Last step")
     expect(console).to_have_text("1")
-    assert len(requests) == 2
+    assert len(requests) == 6
 
     page.on("dialog", lambda dialog: dialog.accept())
     for lang in ("java", "cpp", "python", "javascript", "typescript"):
@@ -142,6 +142,9 @@ def exercise(page):
         expect(console).to_have_text("1 2 5 7" if lang in ("cpp", "java") else "[1, 2, 5, 7]")
         click("Memory")
         expect(loc(".vz-object").filter(has_text="items").locator(".vz-cells code")).to_have_text(["1", "2", "5", "7"])
+        if lang in ("java", "cpp"):
+            click("Predict")
+            expect(loc(".vz-predict")).to_contain_text("After line")
         if lang == "javascript":
             slider.fill("7")
             expect(loc(".vz-memory")).to_contain_text("Shared reference")
@@ -149,7 +152,7 @@ def exercise(page):
             slider.fill("5")
             expect(loc(".vz-cells code")).to_have_text(["7", "2", "5", "1"])
         click("State")
-    assert len(requests) == 3
+    assert len(requests) == 9
     for lang, sample, size in (("python", "tree", 5), ("typescript", "list", 3)):
         language.select_option(lang)
         example.select_option(sample)
@@ -165,14 +168,42 @@ def exercise(page):
         # Python records before the first assignment, TypeScript immediately after it.
         expect(loc(".vz-net rect")).to_have_count(1)
         expect(loc(".vz-net polyline")).to_have_count(0)
+    for lang in ("java", "cpp"):
+        language.select_option(lang)
+        for sample, size, expected in (("list", 3, "3 5 8"), ("tree", 5, "5")):
+            example.select_option(sample)
+            run()
+            click("Last step")
+            expect(console).to_have_text(expected)
+            click("Memory")
+            expect(loc(".vz-net rect")).to_have_count(size)
+            expect(loc(".vz-net polyline")).to_have_count(size - 1)
+        example.select_option("frequency")
+        stdin = page.get_by_role("textbox", name="Standard input")
+        stdin.fill("4\n42 8 42 42\n")
+        run()
+        click("Last step")
+        expected = "{8=1, 42=3}" if lang == "java" else "8 -> 1 42 -> 3"
+        expect(console).to_have_text(expected)
+        click("Memory")
+        expect(loc(".vz-bars .vz-track")).to_have_count(2)
+        page.get_by_label("Record playback").uncheck()
+        click("Run program")
+        expect(console).to_have_text(expected, timeout=20000)
+        expect(slider).to_have_count(0)
+        page.get_by_label("Record playback").check()
+        edit("public class Main { int x = ; }" if lang == "java" else "int main(){ int x = ; }")
+        click("Run trace")
+        expect(loc(".vz [role=alert]")).to_contain_text("error:", timeout=20000)
+        expect(loc(".vz-highlight")).to_have_count(1)
     language.select_option("cpp")
-    edit("int main() { int a[] = {1, 2}; return a[3]; }")
+    edit("#include <vector>\nint main() { std::vector<int> a{1,2}; return a.at(3); }")
     run()
-    expect(loc(".vz-warning")).to_contain_text("out of bounds")
+    expect(loc(".vz-warning")).to_contain_text("out_of_range")
     language.select_option("java")
-    edit("class A { static void main(String[] args) { while (true) { } } }")
+    edit("class A { public static void main(String[] args) { while (true) { } } }")
     run()
-    expect(loc(".vz-warning")).to_contain_text("partial")
+    expect(loc(".vz-warning").first).to_contain_text("partial")
     click("Call graph")
     example.select_option("checkout")
     page.set_viewport_size({"width": 390, "height": 840})

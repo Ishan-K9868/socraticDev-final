@@ -50,6 +50,12 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit, sou
             return [{ index: i, value: String(event.variables[watch]), frame: event.callStack.slice(-1)[0] }];
         }).reverse();
     }, [steps, index, watch]);
+    const compiled = language === 'java' || language === 'cpp';
+    const active = step.callStack[step.callStack.length - 1] || 'program';
+    const eventTitle = !compiled || step.action === 'call' ? step.description
+        : step.action === 'return' ? `Return from ${active}`
+        : prev && prev.callStack.length > step.callStack.length ? `Resume ${active}`
+        : `Step through ${active}`;
     const source = code.split('\n')[step.line - 1];
 
     function jump(to: number) {
@@ -105,6 +111,7 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit, sou
             <input type="range" aria-label="Execution step" min={0} max={last} value={index} onChange={e => jump(Number(e.target.value))} />
         </div>
         {trace.meta?.truncated && <p className="vz-warning">Recording limit reached. This trace is partial.</p>}
+        {trace.stderr && index === last && <pre className="vz-warning">{trace.stderr}</pre>}
         {trace.error && <p role="alert" className="vz-warning">Execution stopped · {trace.error}</p>}
         {panel === 'Memory' ? <MemoryView trace={trace} index={index} jump={jump} />
         : panel === 'Live graph' ? <LiveCalls language={language} code={code} trace={trace} index={index} source={graph} jump={jump} />
@@ -122,7 +129,7 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit, sou
             </div>
             <div className="vz-event">
                 <small>Line {step.line} · {step.action}</small>
-                <strong>{step.description}</strong>
+                <strong>{eventTitle}</strong>
                 <code>{source?.trim()}</code>
             </div>
             <h3>Call stack <span>{step.callStack.length}</span></h3>
@@ -148,7 +155,7 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit, sou
             <h3>Console</h3>
             <pre ref={outputRef} className="vz-output">{output || <span>No output yet</span>}</pre>
         </div>
-        <div className="vz-bar vz-bottom"><Icon name="trace" /> {trace.meta?.engine === 'QuickJS' ? 'QuickJS · Assignments shown after update' : trace.meta?.engine?.endsWith('subset') ? trace.meta.engine + ' · Local interpreter' : 'CPython · Locals shown before each line'}</div>
+        <div className="vz-bar vz-bottom"><Icon name="trace" /> {trace.meta?.engine === 'QuickJS' ? 'QuickJS · Assignments shown after update' : compiled ? `${trace.meta?.engine} · Before line · ${trace.meta?.duration_ms} ms` : 'CPython · Locals shown before each line'}</div>
         </>}
         </>}
     </div>;
