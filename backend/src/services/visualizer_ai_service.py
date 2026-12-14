@@ -519,6 +519,8 @@ class VisualizerAIService:
                 "variables": variables,
                 "callStack": [str(frame) for frame in call_stack],
             }
+            if isinstance(item.get("returnValue"), str):
+                step["returnValue"] = item["returnValue"][:240]
             if isinstance(item.get("heap"), dict):
                 step["heap"] = item["heap"]
             output = item.get("output")

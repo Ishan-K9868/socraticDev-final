@@ -28,7 +28,8 @@ function sanitizeTrace(raw: Partial<ExecutionTrace>): ExecutionTrace {
             const callStack = Array.isArray(item?.callStack) ? item.callStack.map((v: unknown) => String(v)) : [];
             const output = item?.output == null ? undefined : String(item.output);
 
-            return { line, action, description, variables, callStack, output, heap: readHeap(item.heap) } as ExecutionStep;
+            const returnValue = typeof item.returnValue === 'string' ? item.returnValue.slice(0, 240) : undefined;
+            return { line, action, description, variables, callStack, output, returnValue, conditionMet: typeof item.conditionMet === 'boolean' ? item.conditionMet : undefined, heap: readHeap(item.heap) } as ExecutionStep;
         })
         .filter((s: ExecutionStep | null): s is ExecutionStep => s !== null);
 

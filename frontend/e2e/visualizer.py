@@ -108,6 +108,40 @@ def exercise(page):
             click("State")
     assert len(requests) == 6, requests
 
+    # Non-preset code. Evaluate an increment once, pass its value through an
+    # expression-bodied arrow, and rewind without revealing later results.
+    edit("""let ticks = 0;
+const twice = (v: number) => v + v;
+function solve(x: number) {
+    if (x > 1) return twice(++ticks) + x;
+    return x;
+}
+console.log(solve(4), ticks);""")
+    run()
+    slider.fill("4")
+    expect(loc(".vz-formula")).to_contain_text("true")
+    slider.fill("8")
+    expect(loc(".vz-formula")).to_contain_text("1 + 1")
+    expect(loc(".vz-story")).to_contain_text("twice(v=1) returns 2")
+    slider.fill("9")
+    expect(loc(".vz-formula")).to_contain_text("2 + 4")
+    click("Last step")
+    expect(console).to_have_text("6 1")
+    click("First step")
+    expect(console).to_contain_text("No output yet")
+    expect(loc(".vz-story")).not_to_contain_text("returns 2")
+
+    edit("""function choose() {
+    try { return 7; }
+    finally { return 11; }
+}
+console.log(choose());""")
+    run()
+    click("Last step")
+    expect(console).to_have_text("11")
+    click("Previous step")
+    expect(loc(".vz-story")).to_contain_text("returns 11")
+
     edit("let n: number = 0; while (true) n++;")
     run()
     expect(loc(".vz-warning")).to_contain_text("partial")

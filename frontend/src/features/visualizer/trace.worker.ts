@@ -12,15 +12,20 @@ function instrument(source: string, typescript: boolean, hook: string) {
     }).code! : source;
 
     function plugin({ types: t }: { types: typeof T }): PluginObj {
-        function mark(path: NodePath, action: string, description: string, line = path.node.loc?.start.line || 1) {
+        function probe(path: NodePath, action: string, description: string, line = path.node.loc?.start.line || 1) {
             // Read bindings lazily inside the guest. A binding can still be in its temporal dead zone.
             const names = Object.keys(path.scope.getAllBindings()).slice(0, 32);
             const readers = names.map(name => t.arrayExpression([
                 t.stringLiteral(name), t.arrowFunctionExpression([], t.identifier(name)),
+                t.booleanLiteral(action === 'call' && path.scope.bindings[name]?.kind === 'param'),
             ]));
-            return t.expressionStatement(t.callExpression(t.identifier(hook), [
+            return t.callExpression(t.identifier(hook), [
                 t.numericLiteral(line), t.stringLiteral(action), t.stringLiteral(description), t.arrayExpression(readers),
-            ]));
+            ]);
+        }
+
+        function mark(path: NodePath, action: string, description: string, line?: number) {
+            return t.expressionStatement(probe(path, action, description, line));
         }
 
         return { visitor: {
@@ -33,7 +38,12 @@ function instrument(source: string, typescript: boolean, hook: string) {
                 enter(path: NodePath<T.Function>) {
                     if (!path.node.loc) { path.skip(); return; }
                     if (path.node.async || path.node.generator) throw path.buildCodeFrameError('Trace synchronous functions only.');
+                    const location = path.node.body.loc;
                     path.ensureBlock();
+                    const body = path.node.body;
+                    if (t.isBlockStatement(body) && t.isReturnStatement(body.body[0]) && !body.body[0].loc) {
+                        body.body[0].loc = location;
+                    }
                 },
                 exit(path) {
                     const node = path.node;
@@ -44,7 +54,11 @@ function instrument(source: string, typescript: boolean, hook: string) {
                         || (t.isVariableDeclarator(path.parent) && t.isIdentifier(path.parent.id) && path.parent.id.name)
                         || 'callback';
                     // Keep declarations in one lexical block. finally also runs on an early return or throw.
-                    body.body = [mark(path, 'call', name), t.tryStatement(t.blockStatement(body.body), null,
+                    const error = path.scope.generateUidIdentifier('error');
+                    const failed = t.catchClause(error, t.blockStatement([
+                        mark(path, 'unwind', name), t.throwStatement(t.cloneNode(error)),
+                    ]));
+                    body.body = [mark(path, 'call', name), t.tryStatement(t.blockStatement(body.body), failed,
                         t.blockStatement([mark(path, 'exit', name, node.loc.end.line)]))];
                 },
             },
@@ -71,9 +85,17 @@ function instrument(source: string, typescript: boolean, hook: string) {
                     if (path.isVariableDeclaration() || (path.isExpressionStatement()
                         && (t.isAssignmentExpression(path.node.expression) || t.isUpdateExpression(path.node.expression)))) {
                         path.insertAfter(mark(path, 'assign', 'Updated bindings'));
-                    } else if (path.isReturnStatement()) path.insertBefore(mark(path, 'return', 'Evaluate return value'));
-                    else if (path.isIfStatement()) path.insertBefore(mark(path, 'condition', 'Evaluate condition'));
-                    else path.insertBefore(mark(path, 'execute', 'Execute statement'));
+                    } else if (path.isReturnStatement()) {
+                        path.insertBefore(mark(path, 'execute', 'Evaluate return value'));
+                        const result = probe(path, 'return', 'Return value');
+                        // Pass through the actual value, including object identity and side effects.
+                        result.arguments.push(path.node.argument ?? t.unaryExpression('void', t.numericLiteral(0)));
+                        path.node.argument = result;
+                    } else if (path.isIfStatement()) {
+                        const check = probe(path, 'condition', 'Evaluate condition');
+                        check.arguments.push(path.node.test);
+                        path.node.test = check;
+                    } else path.insertBefore(mark(path, 'execute', 'Execute statement'));
                 },
             },
             Import(path) { throw path.buildCodeFrameError('Dynamic imports are unavailable.'); },
@@ -138,13 +160,14 @@ const { mark: HOOK, console } = ((send) => {
                 if (id) roots[name] = id;
             } catch {}
         }
-        return [vars, {roots, objects}];
+        return [vars, {roots, objects}, readers.filter(item => item[2]).map(item => item[0])];
     }
     function log(...items) {
         send(stringify([0, 'output', items.map(v => typeof v === 'string' ? v : show(v)).join(' ').slice(0, 8192) + '\\n']));
     }
-    return {console: {log, warn: log, info: log, error: log}, mark(line, action, label, readers) {
-        send(stringify([line, action, label, ...capture(readers)]));
+    return {console: {log, warn: log, info: log, error: log}, mark(line, action, label, readers, value) {
+        send(stringify([line, action, label, ...capture(readers), action === 'return' ? show(value) : action === 'condition' ? !!value : null]));
+        return value;
     }};
 })(globalThis.__record);
 `;
@@ -158,6 +181,7 @@ async function trace(code: string, typed: boolean): Promise<ExecutionTrace> {
     const started = performance.now();
     const steps: ExecutionStep[] = [];
     const stack = ['Program'];
+    const pending = new Map<number, ExecutionStep>();
     let finalOutput = '';
     let output = '';
     let truncated = false;
@@ -170,7 +194,7 @@ async function trace(code: string, typed: boolean): Promise<ExecutionTrace> {
             if (truncated || !raw || vm.typeof(raw) !== 'string') return;
             const json = vm.getString(raw);
             if (json.length > 32000) { truncated = true; return; }
-            const [line, action, label, variables, heap] = JSON.parse(json);
+            const [line, action, label, variables, heap, params, result] = JSON.parse(json);
             if (typeof label !== 'string' || !Number.isInteger(line)) return;
             if (action === 'output') {
                 const chunk = label.slice(0, 32768 - finalOutput.length);
@@ -179,13 +203,30 @@ async function trace(code: string, typed: boolean): Promise<ExecutionTrace> {
                 if (chunk.length < label.length) truncated = true;
                 return;
             }
-            if (action === 'exit') { stack.pop(); return; }
+            // A finally clause may replace a pending return or throw before the frame exits.
+            if (action === 'unwind') { pending.delete(stack.length); return; }
+            if (action === 'exit') {
+                const result = pending.get(stack.length);
+                pending.delete(stack.length);
+                stack.pop();
+                if (result) {
+                    if (steps.length >= MAX_STEPS) { truncated = true; return; }
+                    steps.push({ ...result, output });
+                    output = '';
+                }
+                return;
+            }
             if (!['execute', 'call', 'return', 'assign', 'condition', 'loop'].includes(action)
                 || !variables || typeof variables !== 'object') return;
             if (steps.length >= MAX_STEPS || stack.length > 100) { truncated = true; return; }
             if (action === 'call') stack.push(label);
-            steps.push({ line, action, description: action === 'call' ? 'Enter ' + label : label, variables,
-                heap: readHeap(heap), callStack: [...stack], output });
+            const step: ExecutionStep = { line, action, description: action === 'call' ? 'Enter ' + label : label, variables,
+                parameters: action === 'call' && Array.isArray(params) ? params : undefined,
+                conditionMet: typeof result === 'boolean' ? result : undefined,
+                returnValue: typeof result === 'string' ? result : undefined,
+                heap: readHeap(heap), callStack: [...stack], output };
+            if (action === 'return') { pending.set(stack.length, step); return; }
+            steps.push(step);
             output = '';
         });
         vm.setProp(vm.global, '__record', record);

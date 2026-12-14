@@ -16,7 +16,9 @@ The editor keeps one draft per language while the page stays mounted. No source 
 
 - Use the slider, arrows or first and last controls. Space toggles playback when focus is outside an input or button. Step over skips deeper frames. Step out moves up a frame.
 - Click a line in the editor to jump to its next recorded visit, wrapping to the first. Select a variable name to inspect previous observations across frames. The history includes the frame name and jumps to earlier steps.
-- Python line events capture locals before the line executes. JavaScript probes record assignments after updates, function entries, loop iterations and conditions. A return probe precedes evaluation of the expression. Playback uses recorded snapshots and cannot undo side effects.
+- **State** follows your code through each call. The active row shows the current invocation. Earlier rows show what is waiting. Select a waiting row to revisit that step. As a call finishes, its recorded return value moves into the caller’s calculation. Enable reduced motion in your system settings to skip playback animations.
+- **Evaluate** means the expression is still pending. **Return** means the runtime reported a result. Simple expressions substitute available locals, array entries and unambiguous call results. Complex expressions, multiple statements on one line and missing debugger values can remain symbolic. These illustrations use snapshots and never execute your expression a second time.
+- Python, Java and C++ line events generally precede the statement. Changes since the previous stop in the same call appear alongside the new line. JavaScript and TypeScript record assignments after updates and show the outcome of instrumented if conditions. Array cells highlight changes by index. Playback cannot undo side effects.
 - The console accumulates recorded output. The final event includes any remaining text. A cap or runtime error may produce a partial trace.
 
 ## Investigating a program
@@ -66,4 +68,4 @@ Start the API in the same shell. For rootless Docker, map the socket directory t
 
 ## Verification
 
-Run `python -m pytest tests/test_visualizer_trace.py tests/test_visualizer_compiled.py` from the backend environment. The compiler integration tests run when the worker socket is present. From the frontend, run `npm run build`, then `npm run preview` with `GRAPH_API_TARGET` set to the local API origin. Use `VISUALIZER_URL=http://127.0.0.1:4173/visualizer python e2e/visualizer.py` with Playwright and Chromium installed. The suite runs self-contained samples on the configured Python server.
+Run `python -m pytest tests/test_visualizer_trace.py tests/test_visualizer_compiled.py` from the backend environment. The compiler integration tests run when the worker socket is present. From the frontend, run `node --experimental-strip-types --test --test-isolation=none e2e/trace-flow.test.mjs` with Node 24 for the replay model. Run `npm run build`, then `npm run preview` with `GRAPH_API_TARGET` set to the local API origin. Use `VISUALIZER_URL=http://127.0.0.1:4173/visualizer python e2e/visualizer.py` with Playwright and Chromium installed. The suite runs self-contained samples on the configured Python server.

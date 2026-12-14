@@ -230,7 +230,7 @@ public class Trace {
         catch (AbsentInformationException e) { return false; }
     }
 
-    static String capture(BreakpointEvent event) throws Exception {
+    static String capture(LocatableEvent event) throws Exception {
         var thread = event.thread();
         var frames = thread.frames(0, Math.min(thread.frameCount(), 80));
         var current = frames.get(0);
@@ -252,9 +252,17 @@ public class Trace {
             }
         } catch (AbsentInformationException ignored) { /* Synthetic methods may lack a locals table. */ }
         var b = new StringBuilder();
-        json(b, Map.of("line", event.location().lineNumber(), "callStack", stack,
-            "written", Files.size(output), "variables", snap.variables,
-            "heap", Map.of("roots", snap.roots, "objects", snap.objects)));
+        var data = new LinkedHashMap<String,Object>();
+        data.put("line", event.location().lineNumber());
+        data.put("callStack", stack);
+        data.put("written", Files.size(output));
+        data.put("variables", snap.variables);
+        if (event instanceof MethodExitEvent exit) {
+            try { data.put("returnValue", snap.show(exit.returnValue())); }
+            catch (RuntimeException ignored) { data.put("returnValue", "<unavailable>"); }
+        }
+        data.put("heap", Map.of("roots", snap.roots, "objects", snap.objects));
+        json(b, data);
         return b.toString();
     }
 
@@ -281,17 +289,23 @@ public class Trace {
                 var events = vm.eventQueue().remove();
                 for (var event : events) {
                     if (event instanceof ClassPrepareEvent prepared) {
+                        if (vm.canGetMethodReturnValues()) {
+                            var exits = requests.createMethodExitRequest();
+                            exits.addClassFilter(prepared.referenceType().name());
+                            exits.enable();
+                        }
                         for (var location : prepared.referenceType().allLineLocations()) {
                             var bp = requests.createBreakpointRequest(location);
                             bp.setSuspendPolicy(EventRequest.SUSPEND_ALL);
                             bp.enable();
                         }
-                    } else if (event instanceof BreakpointEvent bp) {
+                    } else if (event instanceof BreakpointEvent || (event instanceof MethodExitEvent exit
+                            && exit.location().lineNumber() > 0 && !exit.method().returnTypeName().equals("void"))) {
                         if (count++ >= limit || Files.size(Path.of("events")) >= (7 << 20) || Files.size(output) > 32768) {
                             Files.createFile(Path.of("partial"));
                             return;
                         }
-                        writer.write(capture(bp));
+                        writer.write(capture((LocatableEvent)event));
                         writer.newLine();
                         writer.flush();
                     } else if (event instanceof VMDisconnectEvent) {

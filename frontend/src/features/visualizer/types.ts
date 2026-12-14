@@ -28,6 +28,10 @@ export interface Heap {
 }
 
 export interface ExecutionStep {
+    /** Formatted by the guest after evaluating the expression exactly once. */
+    returnValue?: string;
+    parameters?: string[];
+    conditionMet?: boolean;
     heap?: Heap;
     line: number;
     action: 'execute' | 'call' | 'return' | 'assign' | 'condition' | 'loop';

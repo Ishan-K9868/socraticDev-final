@@ -1,5 +1,6 @@
 """Standalone CPython guest. Loaded as source by the analyzer with python -I -S."""
 
+import dis
 import io
 import json
 import sys
@@ -211,7 +212,7 @@ stdout_buffer = OutputBuffer()
 stderr_buffer = io.StringIO()
 output_len = 0
 
-def append_step(frame, action, description):
+def append_step(frame, action, description, result=None):
     global truncated, output_len, trace_bytes
     if len(steps) >= max_steps:
         truncated = True
@@ -231,6 +232,8 @@ def append_step(frame, action, description):
         "heap": snapshot_heap(frame.f_locals),
         "callStack": list(call_stack),
     }
+    if result is not None:
+        step["returnValue"] = result
     if delta:
         step["output"] = delta
     trace_bytes += len(json.dumps(step))
@@ -256,15 +259,23 @@ def tracer(frame, event, arg):
     if event == "line":
         line = int(getattr(frame, "f_lineno", 1))
         action = line_actions.get(line, "execute")
-        if action not in {"execute", "call", "return", "assign", "condition", "loop"}:
+        # A line containing a call or return precedes the actual frame event.
+        if action not in {"execute", "assign", "condition", "loop"}:
             action = "execute"
         append_step(frame, action, step_descriptions.get(action, "Execute statement"))
         return tracer
 
     if event == "return":
         fn = frame.f_code.co_name
-        detail = f"Return from {fn}()" if arg is None else f"Return {safe_repr(arg, 80)} from {fn}()"
-        append_step(frame, "return", detail)
+        # CPython also emits "return" when yielding or propagating an exception.
+        opcode = dis.opname[frame.f_code.co_code[frame.f_lasti]]
+        if opcode.startswith("RETURN_") and fn != "<module>":
+            value = safe_repr(arg, 120)
+            append_step(frame, "return", f"Return {value} from {fn}()", value)
+        else:
+            detail = "Program complete" if opcode.startswith("RETURN_") else (
+                f"Yield {safe_repr(arg, 120)}" if opcode.startswith("YIELD") else f"Leave {fn} after exception")
+            append_step(frame, "execute", detail)
         if call_stack:
             call_stack.pop()
         return tracer

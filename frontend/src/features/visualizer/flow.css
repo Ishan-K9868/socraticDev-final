@@ -1,0 +1,57 @@
+.vz-story { min-height: 106px; overflow-wrap: anywhere; }
+.vz-story strong { line-height: 1.4; }
+.vz-formula, .vz-deltas, .vz-value-cells { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.vz-formula { font: 15px/1.55 var(--mono); margin-top: 6px; gap: 12px; }
+.vz-formula code { white-space: pre-wrap; }
+.vz-formula b, .vz-deltas b, .vz-received b { color: var(--green); }
+.vz-formula b { font-size: 17px; white-space: pre-wrap; }
+.vz-received { color: var(--muted); font-size: 13px; margin-top: 7px; }
+.vz-deltas { margin-top: 8px; }
+.vz-deltas code { font-size: 12px; padding: 4px 8px; background: var(--surface); border-radius: 6px; }
+.vz-deltas del { color: var(--muted); }
+.vz .vz-frames { position: relative; display: grid; gap: 3px; }
+.vz .vz-frames button:not(.react-flow__controls-button) {
+    display: flex; gap: 9px; text-align: left; justify-content: flex-start; color: var(--muted);
+    padding: 5px 9px; min-width: 0; min-height: 30px; font-size: 12px; background: var(--color-bg-primary);
+    white-space: normal; transition: color .3s, background-color .3s;
+}
+.vz .vz-frames button:hover { box-shadow: inset 0 0 0 1px var(--stroke); }
+.vz-frames i { color: var(--muted); font-style: normal; }
+.vz-frames code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vz-frames .vz-wait { color: var(--ink); flex: 1; }
+.vz-frames small { margin-left: auto; font-size: 11px; }
+.vz .vz-frames button[aria-current=step]:not(.react-flow__controls-button) {
+    color: var(--green); background: color-mix(in srgb, var(--green) 11%, transparent);
+}
+.vz-frames [aria-current] i { color: var(--green); }
+.vz-value-cells { gap: 4px; }
+.vz-value-cells code { display: grid; border-radius: 5px; border: 1px solid var(--stroke); min-width: 34px; text-align: center; padding: 2px 6px; }
+.vz-value-cells small { font-size: 10px; color: var(--muted); }
+.vz-vars > div { transition: background-color .32s; }
+.vz-vars b { font-weight: 500; }
+.vz-console { border-top: 1px solid var(--stroke); padding: 9px 18px; flex-shrink: 0; }
+.vz-console h3 { margin: 0 0 4px; }
+.vz-console .vz-output { font: 14px/1.45 var(--mono); min-height: 34px; max-height: 10vh; margin: 0; padding: 7px 10px; overflow-wrap: anywhere; }
+.vz-output.vz-printed { color: var(--green); }
+@keyframes vz-value-in { from { opacity: .25; transform: translateY(5px); } }
+@keyframes vz-focus { from { background-color: color-mix(in srgb, var(--button) 32%, transparent); } }
+@media (prefers-reduced-motion: no-preference) {
+    .vz-vars b { display: inline-block; max-width: 100%; animation: vz-value-in .32s ease-out; }
+    .vz-highlight, .vz-printed { animation: vz-focus .48s ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .vz-vars > div, .vz .vz-frames button:not(.react-flow__controls-button) { transition: none; }
+}
+@media (max-height: 740px), (max-width: 720px) {
+    .vz-console { padding: 5px 10px; }
+    .vz-console h3 { display: none; }
+    .vz-console .vz-output { max-height: 7vh; }
+    .vz-jumps span { display: none; }
+}
+.vz-playback .vz-scroller { container-type: inline-size; }
+.vz-inspect { display: grid; grid-template-columns: minmax(0, 1fr); }
+.vz-inspect h3 { margin-top: 15px; }
+.vz-inspect .vz-vars > div { grid-template-columns: minmax(0, 30%) minmax(0, 1fr); padding: 7px 9px; }
+@container (min-width: 630px) {
+    .vz-inspect { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; }
+}

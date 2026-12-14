@@ -111,3 +111,22 @@ int main() {
     assert result["finalOutput"] == "9"
     heap = result["steps"][-1]["heap"]
     assert heap["objects"][0]["entries"][0][1] == "9"
+
+
+@compiler
+@pytest.mark.parametrize("lang", PROGRAMS)
+async def test_actual_recursive_returns_before_output(lang):
+    body = """int accumulate(int x) {
+    if (x < 2) return x;
+    return x + accumulate(x - 2);
+}"""
+    code = ("#include <iostream>\n" + body + "\nint main() {\n std::cout << accumulate(7);\n}"
+            if lang == "cpp" else "class Main {\nstatic " + body
+            + "\npublic static void main(String[] args) {\n System.out.print(accumulate(7));\n}\n}")
+    result = await VisualizerAIService().analyze("execution", code, lang, timeout_ms=8000)
+    assert not result.get("error"), result.get("error")
+    returns = [s for s in result["steps"] if s["action"] == "return"]
+    assert [(s["variables"]["x"], s["returnValue"]) for s in returns] == [
+        ("1", "1"), ("3", "4"), ("5", "9"), ("7", "16")]
+    assert all(not s.get("output") for s in returns)
+    assert result["finalOutput"] == "16"
