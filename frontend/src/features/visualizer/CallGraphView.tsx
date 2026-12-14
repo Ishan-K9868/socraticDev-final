@@ -1,208 +1,154 @@
-import { useMemo, useEffect } from 'react';
-import ReactFlow, {
-    Node,
-    Edge,
-    Controls,
-    Background,
-    useNodesState,
-    useEdgesState,
-    MarkerType,
-    Position,
-    BackgroundVariant
-} from 'reactflow';
+import type { Activity } from './LiveCalls';
+import { useMemo, useState, useEffect, useRef } from 'react';
+import ReactFlow, { Background, Controls, Handle, MarkerType, Position, useNodesState, type Edge,
+    BaseEdge, type EdgeProps, type NodeProps, type ReactFlowInstance } from 'reactflow';
+import dagre from '@dagrejs/dagre';
 import 'reactflow/dist/style.css';
-import { CallGraph, GraphNode } from './types';
+import type { CallGraph, GraphNode } from './types';
+import { Icon } from './Icon';
 
-interface CallGraphViewProps {
-    graph: CallGraph;
+const kind = (node: GraphNode) => node.line ? node.type : node.type === 'module' ? 'import' : 'external';
+const badges = { function: 'ƒ', class: 'C', method: 'm', module: '{}', variable: 'v', external: '↗', import: '↓' };
+const width = 182;
+const height = 68;
+
+function SymbolCard({ data }: NodeProps<GraphNode & { recursive: boolean; visits?: number }>) {
+    return <div className={'vz-symbol vz-' + kind(data)} style={{ width, height }} title={data.name}>
+        <Handle type="target" position={Position.Top} />
+        <span>{badges[kind(data)]}</span>
+        <div><strong>{data.name}</strong><small>{data.visits === undefined ? kind(data) : data.visits + '×'} {data.line && ' · L' + data.line} {data.recursive && ' · ↻'}</small></div>
+        <Handle type="source" position={Position.Bottom} />
+    </div>;
 }
+type Point = { x: number; y: number };
 
-// Custom node component
-function CustomNode({ data }: { data: { label: string; type: string; line: number | null } }) {
-    const getTypeColor = () => {
-        switch (data.type) {
-            case 'function': return 'border-cyan-500/60 bg-cyan-500/10';
-            case 'class': return 'border-violet-500/60 bg-violet-500/10';
-            case 'method': return 'border-blue-500/60 bg-blue-500/10';
-            case 'variable': return 'border-emerald-500/60 bg-emerald-500/10';
-            case 'module': return 'border-orange-500/60 bg-orange-500/10';
-            default: return 'border-neutral-500/60 bg-neutral-500/10 text-[color:var(--color-text-primary)]';
-        }
-    };
-
-    const getTypeIcon = () => {
-        switch (data.type) {
-            case 'function': return 'fn';
-            case 'class': return 'cls';
-            case 'method': return 'm';
-            case 'variable': return 'var';
-            case 'module': return 'mod';
-            default: return 'node';
-        }
-    };
-
-    return (
-        <div className={`px-4 py-3 rounded-xl border ${getTypeColor()} min-w-[140px] text-center shadow-lg backdrop-blur-sm text-[color:var(--color-text-primary)]`}>
-            <div className="flex items-center justify-center gap-2">
-                <span className="text-[10px] uppercase font-mono opacity-80 tracking-wide">{getTypeIcon()}</span>
-                <span className="font-semibold text-sm">{data.label}</span>
-            </div>
-            <div className="text-xs text-[color:var(--color-text-muted)] mt-1">
-                {typeof data.line === 'number' && data.line > 0 ? `Line ${data.line}` : 'No source line'}
-            </div>
-        </div>
-    );
-}
-
-const nodeTypes = {
-    custom: CustomNode,
-};
-
-function CallGraphView({ graph }: CallGraphViewProps) {
-    // Convert graph data to ReactFlow format
-    const { nodes: flowNodes, edges: flowEdges } = useMemo(() => {
-        if (!graph.nodes.length) {
-            return { nodes: [], edges: [] };
-        }
-
-        // Calculate positions using a simple layout algorithm
-        const levelMap = new Map<string, number>();
-
-        // Find root nodes (nodes with no incoming edges)
-        const hasIncoming = new Set(graph.edges.map(e => e.to));
-        const roots = graph.nodes.filter(n => !hasIncoming.has(n.id));
-
-        // BFS to assign levels
-        const queue = roots.length ? roots.map(n => ({ id: n.id, level: 0 })) : [{ id: graph.nodes[0].id, level: 0 }];
-        while (queue.length) {
-            const { id, level } = queue.shift()!;
-            if (levelMap.has(id)) continue;
-            levelMap.set(id, level);
-
-            graph.edges
-                .filter(e => e.from === id)
-                .forEach(e => {
-                    if (!levelMap.has(e.to)) {
-                        queue.push({ id: e.to, level: level + 1 });
-                    }
-                });
-        }
-
-        // Assign levels to any unvisited nodes
-        graph.nodes.forEach((n, i) => {
-            if (!levelMap.has(n.id)) {
-                levelMap.set(n.id, i);
-            }
-        });
-
-        // Group by level and calculate position
-        const levelCounts = new Map<number, number>();
-
-        const nodes: Node[] = graph.nodes.map((node: GraphNode) => {
-            const level = levelMap.get(node.id) || 0;
-            const countAtLevel = levelCounts.get(level) || 0;
-            levelCounts.set(level, countAtLevel + 1);
-
-            return {
-                id: node.id,
-                type: 'custom',
-                position: {
-                    x: 200 + countAtLevel * 200,
-                    y: 100 + level * 150
-                },
-                data: {
-                    label: node.name,
-                    type: node.type,
-                    line: node.line
-                },
-                sourcePosition: Position.Bottom,
-                targetPosition: Position.Top,
-            };
-        });
-
-        const edges: Edge[] = graph.edges.map((edge, i) => ({
-            id: `e${i}-${edge.from}-${edge.to}`,
-            source: edge.from,
-            target: edge.to,
-            type: 'smoothstep',
-            animated: edge.type === 'calls',
-            label: edge.type,
-            labelStyle: { fontSize: 10, fill: '#888' },
-            markerEnd: {
-                type: MarkerType.ArrowClosed,
-                width: 15,
-                height: 15,
-            },
-            style: {
-                stroke: edge.type === 'calls' ? '#06b6d4' :
-                    edge.type === 'extends' ? '#8b5cf6' : '#94a3b8',
-                strokeWidth: 2,
-            }
-        }));
-
-        return { nodes, edges };
-    }, [graph]);
-
-    const [nodes, setNodes, onNodesChange] = useNodesState(flowNodes);
-    const [edges, setEdges, onEdgesChange] = useEdgesState(flowEdges);
-
-    useEffect(() => {
-        setNodes(flowNodes);
-        setEdges(flowEdges);
-    }, [flowNodes, flowEdges, setNodes, setEdges]);
-
-    if (!graph.nodes.length) {
-        return (
-            <div className="h-full flex items-center justify-center text-[color:var(--color-text-muted)]">
-                <div className="text-center p-8 rounded-2xl border border-[color:var(--color-border)] bg-[color:var(--color-bg-secondary)]/65 backdrop-blur-sm">
-                    <svg className="w-16 h-16 mx-auto mb-4 opacity-30" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z" />
-                    </svg>
-                    <p>No graph data yet</p>
-                    <p className="text-sm mt-1">Enter code and click Visualize</p>
-                </div>
-            </div>
-        );
+function RoutedEdge({ sourceX, sourceY, targetX, targetY, markerEnd, style, data }: EdgeProps<Point[]>) {
+    // Preserve Dagre's waypoints for links spanning multiple rows of cards.
+    const points = [...(data || []), { x: targetX, y: targetY }];
+    let path = `M ${sourceX} ${sourceY}`;
+    for (let i = 0; i < points.length - 1; i++) {
+        const a = points[i];
+        const b = points[i + 1];
+        path += ` Q ${a.x} ${a.y} ${(a.x + b.x) / 2} ${(a.y + b.y) / 2}`;
     }
-
-    return (
-        <div className="h-full w-full relative">
-            <ReactFlow
-                nodes={nodes}
-                edges={edges}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                nodeTypes={nodeTypes}
-                fitView
-                fitViewOptions={{ padding: 0.2 }}
-                defaultEdgeOptions={{
-                    type: 'smoothstep',
-                }}
-            >
-                <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="rgba(120,113,108,0.35)" />
-                <Controls />
-            </ReactFlow>
-
-            {/* Legend */}
-            <div className="absolute bottom-4 left-4 p-3 rounded-xl bg-[color:var(--color-bg-secondary)]/85 backdrop-blur-md border border-[color:var(--color-border)] text-xs shadow-lg">
-                <div className="font-medium mb-2">Legend</div>
-                <div className="flex flex-wrap gap-3">
-                    <div className="flex items-center gap-1">
-                        <span className="w-3 h-3 rounded border-2 border-cyan-500 bg-cyan-500/20"></span>
-                        <span>Function</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                        <span className="w-3 h-3 rounded border-2 border-violet-500 bg-violet-500/20"></span>
-                        <span>Class</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                        <span className="w-3 h-3 rounded border-2 border-blue-500 bg-blue-500/20"></span>
-                        <span>Method</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
+    path += ` L ${targetX} ${targetY}`;
+    return <BaseEdge path={path} markerEnd={markerEnd} style={style} />;
 }
 
-export default CallGraphView;
+const edgeTypes = { routed: RoutedEdge };
+const nodeTypes = { symbol: SymbolCard };
+const fit = { padding: 0.2, maxZoom: 1.2 };
+
+function layout(graph: CallGraph, external: boolean) {
+    const g = new dagre.graphlib.Graph().setGraph({ rankdir: 'TB', ranksep: 70, nodesep: 34 });
+    g.setDefaultEdgeLabel(() => ({}));
+    const nodes = graph.nodes.filter(n => external || n.line);
+    for (const n of nodes) g.setNode(n.id, { width, height });
+    const edges: Edge[] = [];
+    const recursive = new Set<string>();
+    for (const { from, to, type } of graph.edges) {
+        if (!g.hasNode(from) || !g.hasNode(to)) continue;
+        if (from === to) { recursive.add(from); continue; }
+        g.setEdge(from, to);
+        edges.push({ id: [from, to, type].join('/'), source: from, target: to,
+            markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: '#97959e' },
+            style: { strokeWidth: 1.65, stroke: '#97959e', strokeDasharray: type === 'calls' ? undefined : '5 5' },
+            label: type === 'extends' ? 'extends' : undefined,
+        });
+    }
+    dagre.layout(g);
+    for (const edge of edges) {
+        const points = g.edge(edge.source, edge.target).points;
+        if (points.length > 3) {
+            edge.type = 'routed';
+            edge.data = points.slice(1, -1);
+        }
+    }
+    return { edges, nodes: nodes.map(node => {
+        const { x, y } = g.node(node.id);
+        return { id: node.id, type: 'symbol', data: { ...node, recursive: recursive.has(node.id) },
+            position: { x: x - width / 2, y: y - height / 2 } };
+    }) };
+}
+
+interface Props {
+    graph: CallGraph;
+    activity?: Activity;
+    selected?: string;
+    select: (id?: string, line?: number) => void;
+}
+
+export default function CallGraphView({ graph, selected, select, activity }: Props) {
+    const container = useRef<HTMLDivElement>(null);
+    const [external, setExternal] = useState(true);
+    const [instance, setInstance] = useState<ReactFlowInstance>();
+    const model = useMemo(() => layout(graph, external), [graph, external]);
+    const [nodes, setNodes, onNodesChange] = useNodesState(model.nodes);
+    const current = model.nodes.find(n => n.id === selected)?.data;
+    useEffect(() => { setNodes(model.nodes); }, [model, setNodes]);
+    useEffect(() => {
+        if (!instance || !container.current) return;
+        let id = 0;
+        const observer = new ResizeObserver(() => {
+            cancelAnimationFrame(id);
+            id = requestAnimationFrame(() => instance.fitView(fit));
+        });
+        observer.observe(container.current);
+        return () => { observer.disconnect(); cancelAnimationFrame(id); };
+    }, [model, instance]);
+    const connected = graph.edges.filter(e => e.from === selected || e.to === selected);
+    const related = new Set(connected.flatMap(e => [e.from, e.to]));
+    const active = nodes.map(n => ({ ...n,
+        data: activity ? { ...n.data, visits: activity.count.get(n.id) || 0 } : n.data,
+        className: activity ? n.id === selected ? 'vz-focused' : activity.active.includes(n.id) ? 'vz-onstack'
+            : activity.count.has(n.id) ? '' : 'vz-dim' : n.id === selected ? 'vz-focused' :
+        current && !related.has(n.id) ? 'vz-dim' : '' }));
+    const moved = new Set(nodes.filter((n, i) => n.position.x !== model.nodes[i]?.position.x
+        || n.position.y !== model.nodes[i]?.position.y).map(n => n.id));
+    const edges = model.edges.map(e => ({
+        ...e, type: moved.has(e.source) || moved.has(e.target) ? 'default' : e.type,
+        animated: !!activity?.active.some((id, i) => id === e.target && activity.active[i - 1] === e.source),
+        className: activity ? activity.links.has(e.source + '/' + e.target) ? 'vz-taken' : 'vz-dim' : current && e.source !== selected && e.target !== selected ? 'vz-dim' : '',
+        style: { ...e.style, ...(e.source === selected || e.target === selected ? { stroke: 'var(--accent)', strokeWidth: 2.3 } : {}) },
+    }));
+    return <>
+        <div className="vz-bar vz-info">
+            <b>{nodes.length} nodes</b> · {graph.edges.filter(e => model.nodes.some(n => n.id === e.to)).length} links
+            <span className="vz-push" />
+            {activity ? <span>Recorded calls · Lighter paths unvisited</span> : <label><input type="checkbox" checked={external} onChange={() => { select(); setExternal(!external); }} /> External</label>}
+        </div>
+        <div className="vz-canvas" ref={container}>
+            <ReactFlow nodes={active} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange}
+                onInit={setInstance} fitView fitViewOptions={fit} minZoom={0.08} maxZoom={2.2}
+                onNodeClick={(_, n) => select(n.id, n.data.line || Number(graph.edges.find(e => e.to === n.id)?.label) || undefined)}
+                onPaneClick={() => select()} nodesConnectable={false} deleteKeyCode={null}>
+                <Background gap={20} size={1.3} color="var(--vz-dot)" />
+                <Controls showInteractive={false} fitViewOptions={fit} />
+            </ReactFlow>
+        </div>
+        <div className="vz-inspector">
+            {graph.meta?.truncated && <p role="alert">Graph limited to 120 nodes and 240 links.</p>}
+            {activity ? <><strong>Active stack</strong>
+                <div className="vz-stack">{activity.active.map((id, i) => <span key={i}>{graph.nodes.find(n => n.id === id)?.name}</span>)}</div>
+            </> : current ? <>
+                <strong>{current.name}</strong> · {kind(current)} {current.line && ' · Line ' + current.line}
+                <div className="vz-links">
+                    {connected.map(e => {
+                        const next = model.nodes.find(n => n.id === (e.from === selected ? e.to : e.from));
+                        if (!next) return null;
+                        const relation = e.from === e.to ? 'Recursive' : e.from === selected ? (e.type === 'uses' ? 'Member' : e.type) :
+                            e.type === 'calls' ? 'Called by' : e.type === 'uses' ? 'Member of' : 'From';
+                        return <button key={[e.from,e.to,e.type].join()} onClick={() => select(next.id, next.data.line || Number(e.label))}>
+                            {relation} {next.data.name}</button>;
+                    })}
+                    {!connected.length && 'No direct links found.'}
+                </div>
+            </> : <>
+                <strong>{graph.nodes.length === 1 && !graph.edges.length ? 'No direct calls found' : 'Explore the call graph'}</strong>
+                <p>{graph.nodes.length === 1 && !graph.edges.length ? 'Try defining and calling a function.' :
+                    'Select a node to jump to its source. Dashed links show imports, members or inheritance.'}</p>
+            </>}
+        </div>
+        <div className="vz-bar vz-bottom"><Icon name="graph" /> {activity ? 'Select a function to jump to its next call.' : 'Static analysis · Dynamic calls may be unresolved'}</div>
+    </>;
+}

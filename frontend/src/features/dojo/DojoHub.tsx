@@ -52,6 +52,7 @@ export default function DojoHub({ start, stats, language, onLanguage, ai, onAI }
                             </svg>{' '}
                             {stats.daily === day ? 'Replay daily run' : 'Play daily run'}
                         </button>
+                        <Link className="dj-btn" to="/visualizer?practice=predict">Trace predictions →</Link>
                         <span
                             className="dj-daily"
                             title={dailyRun(language, day)

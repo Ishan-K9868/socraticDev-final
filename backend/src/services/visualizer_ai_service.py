@@ -1,18 +1,21 @@
-"""Deterministic Python code analysis for visualizer modes."""
+"""Python analysis and dispatch to the dedicated compiler service."""
 
 from __future__ import annotations
 
 import ast
+import asyncio
 import json
 import logging
 import subprocess
 import sys
-import textwrap
+import tempfile
 import time
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from ..config.settings import settings
+from .compiled_visualizer import execute_compiled
 
 AnalyzerMode = Literal["graph", "execution"]
 
@@ -342,221 +345,18 @@ def _build_line_actions(code: str) -> Dict[int, str]:
     return line_actions
 
 
-_TRACE_RUNNER_SCRIPT = textwrap.dedent(
-    """
-    import io
-    import json
-    import sys
-    import traceback
-    from contextlib import redirect_stdout, redirect_stderr
-
-    try:
-        import resource
-    except Exception:
-        resource = None
-
-    payload = json.loads(sys.stdin.read())
-    code = payload["code"]
-    max_steps = int(payload.get("max_steps", 1000))
-    line_actions = {int(k): str(v) for k, v in payload.get("line_actions", {}).items()}
-    timeout_ms = int(payload.get("timeout_ms", 3000))
-
-    if resource is not None:
-        try:
-            cpu_limit = max(1, timeout_ms // 1000 + 1)
-            resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit + 1))
-            mem_limit = 256 * 1024 * 1024
-            resource.setrlimit(resource.RLIMIT_AS, (mem_limit, mem_limit))
-            resource.setrlimit(resource.RLIMIT_FSIZE, (1024 * 1024, 1024 * 1024))
-        except Exception:
-            pass
-
-    allowed_imports = {
-        "math", "itertools", "functools", "collections", "statistics", "random"
-    }
-
-    def restricted_import(name, globals=None, locals=None, fromlist=(), level=0):
-        root = name.split(".")[0]
-        if root not in allowed_imports:
-            raise ImportError(f"Import '{root}' is blocked in visualizer sandbox")
-        return __import__(name, globals, locals, fromlist, level)
-
-    safe_builtins = {
-        "abs": abs,
-        "all": all,
-        "any": any,
-        "bool": bool,
-        "__build_class__": __build_class__,
-        "getattr": getattr,
-        "hasattr": hasattr,
-        "dict": dict,
-        "enumerate": enumerate,
-        "float": float,
-        "int": int,
-        "isinstance": isinstance,
-        "issubclass": issubclass,
-        "len": len,
-        "list": list,
-        "map": map,
-        "max": max,
-        "min": min,
-        "object": object,
-        "print": print,
-        "range": range,
-        "reversed": reversed,
-        "round": round,
-        "set": set,
-        "sorted": sorted,
-        "str": str,
-        "sum": sum,
-        "tuple": tuple,
-        "type": type,
-        "zip": zip,
-        "Exception": Exception,
-        "ValueError": ValueError,
-        "TypeError": TypeError,
-        "KeyError": KeyError,
-        "IndexError": IndexError,
-        "ZeroDivisionError": ZeroDivisionError,
-        "__import__": restricted_import,
-    }
-
-    def safe_repr(value, max_len=200):
-        try:
-            text = repr(value)
-        except Exception:
-            text = f"<{type(value).__name__}>"
-        if len(text) > max_len:
-            return text[:max_len] + "..."
-        return text
-
-    def snapshot_locals(locals_map, limit=50):
-        out = {}
-        count = 0
-        for key, value in locals_map.items():
-            if str(key).startswith("__"):
-                continue
-            out[str(key)] = safe_repr(value)
-            count += 1
-            if count >= limit:
-                break
-        return out
-
-    step_descriptions = {
-        "execute": "Execute statement",
-        "call": "Call function",
-        "return": "Return from function",
-        "assign": "Assign value",
-        "condition": "Evaluate condition",
-        "loop": "Iterate loop",
-    }
-
-    steps = []
-    call_stack = []
-    truncated = False
-    error = None
-    error_code = None
-    stdout_buffer = io.StringIO()
-    stderr_buffer = io.StringIO()
-    output_len = 0
-
-    def append_step(frame, action, description):
-        global truncated, output_len
-        if len(steps) >= max_steps:
-            truncated = True
-            return False
-
-        line = int(getattr(frame, "f_lineno", 1))
-        variables = snapshot_locals(frame.f_locals)
-        out = stdout_buffer.getvalue()
-        delta = out[output_len:] if len(out) > output_len else ""
-        output_len = len(out)
-
-        step = {
-            "line": max(line, 1),
-            "action": action,
-            "description": description,
-            "variables": variables,
-            "callStack": list(call_stack),
-        }
-        if delta.strip():
-            step["output"] = delta.rstrip("\\n")
-        steps.append(step)
-        return True
-
-    def tracer(frame, event, arg):
-        global truncated, error, error_code
-
-        if frame.f_code.co_filename != "<user_code>":
-            return tracer
-
-        if truncated:
-            return None
-
-        if event == "call":
-            fn = frame.f_code.co_name
-            call_stack.append(fn)
-            append_step(frame, "call", f"Call {fn}()")
-            return tracer
-
-        if event == "line":
-            line = int(getattr(frame, "f_lineno", 1))
-            action = line_actions.get(line, "execute")
-            if action not in {"execute", "call", "return", "assign", "condition", "loop"}:
-                action = "execute"
-            append_step(frame, action, step_descriptions.get(action, "Execute statement"))
-            return tracer
-
-        if event == "return":
-            fn = frame.f_code.co_name
-            append_step(frame, "return", f"Return from {fn}()")
-            if call_stack:
-                call_stack.pop()
-            return tracer
-
-        if event == "exception":
-            exc_type, exc_value, _ = arg
-            append_step(frame, "execute", f"Exception {exc_type.__name__}: {exc_value}")
-            error = f"{exc_type.__name__}: {exc_value}"
-            error_code = "runtime_error"
-            return tracer
-
-        return tracer
-
-    globals_env = {"__builtins__": safe_builtins, "__name__": "__main__"}
-
-    try:
-        compiled = compile(code, "<user_code>", "exec")
-        sys.settrace(tracer)
-        with redirect_stdout(stdout_buffer), redirect_stderr(stderr_buffer):
-            exec(compiled, globals_env, globals_env)
-    except Exception as exc:
-        if not error:
-            error = f"{type(exc).__name__}: {exc}"
-            error_code = "runtime_error"
-    finally:
-        sys.settrace(None)
-
-    stderr_text = stderr_buffer.getvalue().strip()
-    if stderr_text and not error:
-        error = stderr_text
-        error_code = "runtime_error"
-
-    print(json.dumps({
-        "steps": steps,
-        "finalOutput": stdout_buffer.getvalue(),
-        "error": error,
-        "error_code": error_code,
-        "truncated": truncated,
-    }))
-    """
-)
+_TRACE_RUNNER_SCRIPT = Path(__file__).with_name("visualizer_runner.py").read_text(encoding="utf-8")
 
 
 class VisualizerAIService:
     """Deterministic visualizer service (name kept for compatibility)."""
 
     engine_name = "python_deterministic"
+
+    def __init__(self) -> None:
+        # A trace subprocess can consume up to 256 MiB. Bound concurrent runners per API worker.
+        self._execution_slots = asyncio.Semaphore(2)
+        self._compiler_slot = asyncio.Semaphore(1)
 
     async def analyze(
         self,
@@ -565,12 +365,15 @@ class VisualizerAIService:
         language: str,
         max_steps: int = settings.visualizer_default_max_steps,
         timeout_ms: int = settings.visualizer_default_timeout_ms,
+        stdin: str = "",
+        record_trace: bool = True,
     ) -> Dict[str, Any]:
         started = time.perf_counter()
 
         normalized_language = (language or "").strip().lower()
-        if normalized_language != "python":
-            raise ValueError("Visualizer currently supports only Python")
+        compiled = mode == "execution" and normalized_language in {"java", "cpp"}
+        if normalized_language != "python" and not compiled:
+            raise ValueError("Server execution supports Python, Java and C++. Use local mode for call graphs.")
         if mode not in {"graph", "execution"}:
             raise ValueError("Invalid mode")
         if not code.strip():
@@ -580,6 +383,13 @@ class VisualizerAIService:
 
         max_steps = max(1, min(int(max_steps), settings.visualizer_max_steps_cap))
         timeout_ms = max(100, min(int(timeout_ms), settings.visualizer_max_timeout_ms))
+
+        if compiled:
+            if self._compiler_slot.locked():
+                return {"steps": [], "finalOutput": "", "error": "Compiler busy. Try again shortly.",
+                        "error_code": "sandbox_blocked"}
+            async with self._compiler_slot:
+                return await execute_compiled(normalized_language, code, stdin, record_trace, max_steps, timeout_ms)
 
         try:
             if mode == "graph":
@@ -598,7 +408,13 @@ class VisualizerAIService:
                 }
                 return payload
 
-            payload = self._analyze_execution_trace(code, max_steps=max_steps, timeout_ms=timeout_ms)
+            if self._execution_slots.locked():
+                return {"steps": [], "finalOutput": "", "error": "Both trace runners are busy. Try again shortly.",
+                        "error_code": "sandbox_blocked"}
+            async with self._execution_slots:
+                payload = await asyncio.to_thread(
+                    self._analyze_execution_trace, code, max_steps=max_steps, timeout_ms=timeout_ms
+                )
             meta = AnalysisMeta(
                 engine=self.engine_name,
                 truncated=bool(payload.get("truncated", False)),
@@ -638,6 +454,9 @@ class VisualizerAIService:
         return {"nodes": nodes, "edges": edges}
 
     def _analyze_execution_trace(self, code: str, max_steps: int, timeout_ms: int) -> Dict[str, Any]:
+        if sys.platform != "linux":
+            return {"steps": [], "finalOutput": "", "error_code": "sandbox_blocked",
+                    "error": "Use the Linux backend container for isolated Python playback."}
         line_actions = _build_line_actions(code)
         payload = {
             "code": code,
@@ -646,38 +465,28 @@ class VisualizerAIService:
             "timeout_ms": timeout_ms,
         }
 
-        process = subprocess.Popen(
-            [sys.executable, "-I", "-c", _TRACE_RUNNER_SCRIPT],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-
-        try:
-            stdout, stderr = process.communicate(json.dumps(payload), timeout=timeout_ms / 1000.0)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            return {
-                "steps": [],
-                "finalOutput": "",
-                "error": f"Execution timed out after {timeout_ms} ms",
-                "error_code": "timeout",
-                "truncated": True,
-            }
-
-        if process.returncode != 0 and not stdout.strip():
-            return {
-                "steps": [],
-                "finalOutput": "",
-                "error": (stderr or "Execution subprocess failed").strip(),
-                "error_code": "runtime_error",
-                "truncated": False,
-            }
+        # Bound guest output independently of the submitted code and its stdout wrapper.
+        with tempfile.TemporaryFile() as stream:
+            try:
+                process = subprocess.run(
+                    [sys.executable, "-I", "-S", "-B", "-c", _TRACE_RUNNER_SCRIPT],
+                    env={}, cwd="/", close_fds=True, stdout=stream, stderr=subprocess.DEVNULL,
+                    input=json.dumps(payload).encode(), timeout=timeout_ms / 1000.0,
+                )
+            except subprocess.TimeoutExpired:
+                return {"steps": [], "finalOutput": "", "error": f"Execution timed out after {timeout_ms} ms",
+                        "error_code": "timeout", "truncated": True}
+            stream.seek(0)
+            stdout = stream.read(12 << 20)
+            if process.returncode:
+                return {"steps": [], "finalOutput": "", "error": "The isolated worker stopped.",
+                        "error_code": "runtime_error", "truncated": True}
 
         try:
             raw = json.loads(stdout)
-        except json.JSONDecodeError:
+            if not isinstance(raw, dict):
+                raise ValueError("Invalid trace payload")
+        except (ValueError, RecursionError):
             return {
                 "steps": [],
                 "finalOutput": "",
@@ -688,7 +497,7 @@ class VisualizerAIService:
 
         raw_steps = raw.get("steps") if isinstance(raw.get("steps"), list) else []
         steps: List[Dict[str, Any]] = []
-        for item in raw_steps:
+        for item in raw_steps[:max_steps]:
             if not isinstance(item, dict):
                 continue
             try:
@@ -710,8 +519,10 @@ class VisualizerAIService:
                 "variables": variables,
                 "callStack": [str(frame) for frame in call_stack],
             }
+            if isinstance(item.get("heap"), dict):
+                step["heap"] = item["heap"]
             output = item.get("output")
-            if output is not None and str(output).strip():
+            if output is not None:
                 step["output"] = str(output)
             steps.append(step)
 
@@ -720,7 +531,7 @@ class VisualizerAIService:
             "finalOutput": str(raw.get("finalOutput", "")),
             "error": raw.get("error"),
             "error_code": raw.get("error_code"),
-            "truncated": bool(raw.get("truncated", False) or len(steps) >= max_steps),
+            "truncated": bool(raw.get("truncated", False)),
         }
 
 

@@ -22,7 +22,13 @@ export interface CallGraph {
     meta?: AnalysisMeta;
 }
 
+export interface Heap {
+    roots: Record<string, string>;
+    objects: { id: string; kind: 'array' | 'object' | 'map'; entries: [string, string, string | null][]; partial?: boolean }[];
+}
+
 export interface ExecutionStep {
+    heap?: Heap;
     line: number;
     action: 'execute' | 'call' | 'return' | 'assign' | 'condition' | 'loop';
     description: string;
@@ -35,8 +41,9 @@ export interface ExecutionStep {
 export interface ExecutionTrace {
     steps: ExecutionStep[];
     finalOutput: string;
+    stderr?: string;
     error?: string;
-    error_code?: 'invalid_request' | 'timeout' | 'sandbox_blocked' | 'runtime_error' | 'internal_error';
+    error_code?: 'compile_error' | 'invalid_request' | 'timeout' | 'sandbox_blocked' | 'runtime_error' | 'internal_error';
     meta?: AnalysisMeta;
 }
 
@@ -50,18 +57,21 @@ export interface AnalysisMeta {
     duration_ms: number;
 }
 
-export interface VisualizerState {
-    code: string;
-    language: string;
-    callGraph: CallGraph | null;
-    executionTrace: ExecutionTrace | null;
-    isAnalyzing: boolean;
-    currentStep: number;
-    isPlaying: boolean;
-    playSpeed: number;
-    error: string | null;
-}
-
 export const SUPPORTED_VISUALIZER_LANGUAGES = [
-    { id: 'python', name: 'Python', extension: 'py' },
-];
+    { id: 'python', name: 'Python', extension: 'py', runtime: 'CPython' },
+    { id: 'javascript', name: 'JavaScript', extension: 'js', runtime: 'QuickJS' },
+    { id: 'typescript', name: 'TypeScript', extension: 'ts', runtime: 'QuickJS' },
+    { id: 'java', name: 'Java', extension: 'java', runtime: 'OpenJDK 21' },
+    { id: 'c', name: 'C', extension: 'c', runtime: null },
+    { id: 'cpp', name: 'C++', extension: 'cpp', runtime: 'GCC C++20' },
+    { id: 'csharp', name: 'C#', extension: 'cs', runtime: null },
+    { id: 'go', name: 'Go', extension: 'go', runtime: null },
+    { id: 'rust', name: 'Rust', extension: 'rs', runtime: null },
+    { id: 'ruby', name: 'Ruby', extension: 'rb', runtime: null },
+] as const;
+
+export type LanguageId = typeof SUPPORTED_VISUALIZER_LANGUAGES[number]['id'];
+export type AnalysisMode = 'graph' | 'execution';
+export const MAX_CHARS = 50000;
+export const MAX_STEPS = 1000;
+export const TIMEOUT_MS = 3000;

@@ -11,6 +11,9 @@ RUN --mount=type=secret,id=ca,target=/run/secrets/ca \
     if [ -f /run/secrets/ca ]; then export PIP_CERT=/run/secrets/ca; fi && \
     pip install --no-cache-dir -r requirements.txt
 
+# Fail the image build if the trace worker cannot apply its OS policy.
+RUN python -c "import ctypes; ctypes.CDLL('libseccomp.so.2')"
+
 # Copy application code
 COPY src ./src
 

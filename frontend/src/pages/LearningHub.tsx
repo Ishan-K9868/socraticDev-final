@@ -87,7 +87,7 @@ const TOOLS: Tool[] = [
         id: 'visualizer',
         title: 'Visualizer',
         tagline: 'See Code Run',
-        description: 'Generate interactive call graphs. Step through execution frame by frame with live variable tracking.',
+        description: 'Map calls in ten languages. Step through code, inspect memory and predict the next value.',
         path: '/visualizer',
         accentColor: '#00D4AA',
         icon: <VisualizerIcon />,
@@ -332,7 +332,7 @@ function LearningHub() {
                         className="inline-block mb-6 px-4 py-2 rounded-full bg-[color:var(--color-bg-secondary)] border border-[color:var(--color-border)]"
                     >
                         <span className="text-sm font-medium text-[color:var(--color-text-muted)]">
-                            6 tools to accelerate your growth
+                            8 tools to accelerate your growth
                         </span>
                     </motion.div>
 
@@ -349,6 +349,10 @@ function LearningHub() {
                     </p>
                 </motion.div>
 
+                <Link to="/architect" className="block mb-5 rounded-2xl p-6 border border-violet-400/40 bg-violet-500/10 hover:bg-violet-500/20">
+                    <strong className="text-xl">The Architect ↗</strong>
+                    <p>Learn system design in 36 interactive missions. Build a network, simulate traffic and recover from outages.</p>
+                </Link>
                 <Link to="/arena" className="block mb-5 rounded-2xl p-6 border border-orange-400/40 bg-orange-500/10 hover:bg-orange-500/20"><strong className="text-xl">AI Interview Arena ↗</strong><p>Practice repository debugging with Gemini Flash, hidden tests and timed mock interviews.</p></Link>
                 {/* Tools Grid - Bento Style */}
                 <div className="grid grid-cols-12 gap-5">

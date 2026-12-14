@@ -29,7 +29,8 @@ SocraticDev is a full-stack learning workspace for developers that combines:
 - Socratic and build-oriented AI chat.
 - [Codebase Explorer](backend/EXPLORER.md) for repository uploads, dependency maps, impact analysis and Arena source navigation.
 - Interactive Dojo challenge modes.
-- Deterministic Python visualizer (call graph + execution trace).
+- [The Architect](frontend/src/features/architect/PLAN.md), a browser-based system design course with 12 guided suites, 36 missions, traffic replay and a free lab at `/architect`.
+- [Code Visualizer](frontend/src/features/visualizer/README.md) with local call graphs in ten languages and playback for Python, JavaScript, TypeScript, Java and C++.
 - Spaced repetition flashcards (SM-2), analytics, and gamification.
 
 Primary target users:
@@ -55,6 +56,8 @@ docker compose up -d --build
 Open [SocraticDev](http://localhost:5173/app). Choose **Project**, import a folder, ZIP or public GitHub URL, then open **Graph → Search code**. Ask “Where are uploads validated?” or enter an identifier. Select a file and choose **Find similar files** to explore related implementations.
 
 The first start downloads [EmbeddingGemma](https://ollama.com/library/embeddinggemma) into a persistent Docker volume. If the Ollama registry is unavailable, the installer checks the SHA-256 digest of a pinned [Docker Hub Q8_0 model](https://hub.docker.com/r/ai/embeddinggemma) before importing it. Review the [Gemma terms](https://ai.google.dev/gemma/terms). No API key or GPU is required for search. Indexing runs on the machine hosting Docker. Imports, dependency maps and keyword search stay usable during download or model outages. See [search, storage and troubleshooting](backend/EXPLORER.md).
+
+The `compiler` service provides OpenJDK 21 and GCC C++20 for the visualizer. It starts with the root Compose stack. For a local API outside Compose, see the [compiler setup](frontend/src/features/visualizer/README.md#java-and-c-execution).
 
 Set `SOCRATIC_PORT` to choose a different localhost port. Stop with `docker compose down` to preserve your volumes. Use this stack on a trusted personal machine. Its only published port is the loopback web UI. It does not include production authentication or a public sandbox. The graph in **Arena** works with saved drafts. Running untrusted submissions and using generative chat require the [separate Arena setup](backend/ARENA.md). The stack does not mount the host Docker socket.
 
@@ -218,7 +221,7 @@ flowchart TB
     UPLOAD --> SESSION
     ANALYTICS --> LOCAL
 ```
-This architecture reflects the shipped split between browser-driven experience and FastAPI-backed project intelligence. Upload and parsing are asynchronous-capable through Celery, while query/visualizer flows are synchronous API calls. LocalStorage is used for user-side analytics, SRS, and personalization state, while project graph/vector state lives in Neo4j/SQLite. External health-data integrations (FHIR/HealthLake/ABDM) are not present in this repository.
+This architecture reflects the shipped split between browser-driven experience and FastAPI-backed project intelligence. Upload and parsing are asynchronous-capable through Celery, while queries and Python traces use the API. Visualizer graphs and JavaScript and TypeScript traces run in browser workers. LocalStorage is used for user-side analytics, SRS, and personalization state, while project graph/vector state lives in Neo4j/SQLite. External health-data integrations (FHIR/HealthLake/ABDM) are not present in this repository.
 
 Caption: Layered architecture from UI to storage with queue/cache boundaries.
 Alt text: Multi-layer system diagram showing React frontend, FastAPI backend, services, and databases with data flow arrows.
@@ -435,7 +438,7 @@ Where exact internals cannot be fully inferred without runtime interaction, entr
 | `frontend/src/services/ai-provider-service.ts` | Browser-side generative chat + flashcard generation via Amazon Bedrock Nova | `sendMessage`, `generateFlashcards` | lazy client initialization | provider service exports | AWS runtime client | Used by `useChat` and SRS flow | manual-review | Prompt/token-bound |
 | `frontend/src/features/chat/useChat.ts` | Chat orchestration and context enrichment | `sendMessage(content, opts)` | `isLoading`/`error` hook state | `useChat` | Store + Nova provider client | Used by `ChatPanel`, `BuildModePage` | manual-review | O(message_history) |
 | `frontend/src/features/editor/CodeEditor.tsx` | Monaco editor wrapper + selection/context actions | `CodeEditorProps` | React + Monaco lifecycle | default component | `@monaco-editor/react` | In `/app` and `/build` | manual-review | Render/cursor operations |
-| `frontend/src/features/visualizer/useCodeAnalysis.ts` | Visualizer API orchestration + response sanitization | code, language, mode | request sequence ref for stale response control | `useCodeAnalysis` | `graphragAPI` | Used by `CodeVisualizer` | manual-review | O(nodes+edges) sanitization |
+| `frontend/src/features/visualizer/useCodeAnalysis.ts` | Visualizer worker and API orchestration | code, language, mode | abort signal and worker disposal | `useCodeAnalysis` | `graphragAPI` | Used by `CodeVisualizer` | manual-review | O(nodes+edges) sanitization |
 | `frontend/src/features/dojo/DojoPage.tsx` | Dojo challenge container and routing | challenge source/language/mode controls | multiple mode state transitions | default component | dojo mode components + analytics | route `/dojo` | manual-review | mode dependent |
 | `frontend/src/features/srs/useSRS.ts` | SRS engine + persistence/import/export | card/review operations | localStorage-backed hook state | `useSRS`, `createCard`, `createCodeCard` | localStorage only | SRS dashboard/session | manual-review | review operations O(n cards/log) |
 | `frontend/src/features/analytics/useAnalytics.ts` | Event-backed metrics derivation | record event/challenge/review | local event log + memoized metrics | `useAnalytics` | localStorage | analytics dashboard + gamification bridge | manual-review | O(events) derivation |

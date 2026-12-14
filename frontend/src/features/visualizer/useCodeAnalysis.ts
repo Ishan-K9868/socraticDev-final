@@ -1,89 +1,21 @@
-import { useState, useCallback, useRef } from 'react';
-import { CallGraph, ExecutionTrace, GraphNode, GraphEdge, ExecutionStep } from './types';
+import { readHeap } from './memory';
+import { useState, useCallback, useRef, useEffect } from 'react';
+import { CallGraph, ExecutionTrace, LanguageId, AnalysisMode, ExecutionStep, MAX_CHARS, MAX_STEPS, TIMEOUT_MS } from './types';
+import { useAnalytics } from '../analytics/useAnalytics';
 import { graphragAPI } from '../../services/graphrag-api';
 
-const DEFAULT_MAX_STEPS = 1000;
-const DEFAULT_TIMEOUT_MS = 3000;
 
 function toPositiveInt(value: unknown, fallback = 1): number {
     const parsed = Number(value);
     return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
 }
 
-function toLineOrNull(value: unknown): number | null {
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed)) return null;
-    const line = Math.floor(parsed);
-    return line >= 0 ? line : null;
-}
-
-function mapVisualizerError(rawMsg: string, fallbackMessage: string): string {
-    if (rawMsg.includes('Tried analyzer endpoints')) {
-        return rawMsg;
-    }
-    if (rawMsg.includes('(422)') || rawMsg.includes('API Error (422)')) {
-        return 'Invalid request payload for analyzer (422). Please retry with valid Python code.';
-    }
-    if (rawMsg.includes('404')) {
-        return 'Analyzer endpoint not found (404). Restart backend to load /api/visualization/analyze.';
-    }
-    return rawMsg || fallbackMessage;
-}
-
-function sanitizeGraph(raw: any): CallGraph {
-    const rawNodes = Array.isArray(raw?.nodes) ? raw.nodes : [];
-    const rawEdges = Array.isArray(raw?.edges) ? raw.edges : [];
-
-    const validTypes = new Set(['function', 'class', 'method', 'variable', 'module']);
-    const nodes: GraphNode[] = [];
-    const seen = new Set<string>();
-
-    for (const item of rawNodes) {
-        const id = typeof item?.id === 'string' ? item.id.trim() : '';
-        const name = typeof item?.name === 'string' ? item.name.trim() : '';
-        if (!id || !name || seen.has(id)) continue;
-
-        const type = typeof item?.type === 'string' && validTypes.has(item.type) ? item.type : 'function';
-        nodes.push({
-            id,
-            name,
-            type,
-            line: toLineOrNull(item?.line),
-        });
-        seen.add(id);
-    }
-
-    const validEdgeTypes = new Set(['calls', 'imports', 'extends', 'uses']);
-    const edges: GraphEdge[] = [];
-    for (const item of rawEdges) {
-        const from = typeof item?.from === 'string' ? item.from.trim() : '';
-        const to = typeof item?.to === 'string' ? item.to.trim() : '';
-        if (!from || !to || !seen.has(from) || !seen.has(to)) continue;
-        const type = typeof item?.type === 'string' && validEdgeTypes.has(item.type) ? item.type : 'calls';
-        edges.push({ from, to, type });
-    }
-
-    const meta = raw?.meta && typeof raw.meta === 'object'
-        ? {
-            engine: String(raw.meta.engine || 'python_deterministic'),
-            truncated: Boolean(raw.meta.truncated),
-            limits: {
-                max_steps: toPositiveInt(raw.meta?.limits?.max_steps, DEFAULT_MAX_STEPS),
-                timeout_ms: toPositiveInt(raw.meta?.limits?.timeout_ms, DEFAULT_TIMEOUT_MS),
-            },
-            duration_ms: Math.max(0, Number(raw.meta.duration_ms) || 0),
-        }
-        : undefined;
-
-    return { nodes, edges, meta };
-}
-
-function sanitizeTrace(raw: any): ExecutionTrace {
+function sanitizeTrace(raw: Partial<ExecutionTrace>): ExecutionTrace {
     const rawSteps = Array.isArray(raw?.steps) ? raw.steps : [];
     const validActions = new Set(['execute', 'call', 'return', 'assign', 'condition', 'loop']);
 
     const steps: ExecutionStep[] = rawSteps
-        .map((item: any) => {
+        .map((item: ExecutionStep) => {
             const line = toPositiveInt(item?.line, 0);
             const description = typeof item?.description === 'string' ? item.description.trim() : '';
             if (!line || !description) return null;
@@ -96,7 +28,7 @@ function sanitizeTrace(raw: any): ExecutionTrace {
             const callStack = Array.isArray(item?.callStack) ? item.callStack.map((v: unknown) => String(v)) : [];
             const output = item?.output == null ? undefined : String(item.output);
 
-            return { line, action, description, variables, callStack, output } as ExecutionStep;
+            return { line, action, description, variables, callStack, output, heap: readHeap(item.heap) } as ExecutionStep;
         })
         .filter((s: ExecutionStep | null): s is ExecutionStep => s !== null);
 
@@ -105,8 +37,8 @@ function sanitizeTrace(raw: any): ExecutionTrace {
             engine: String(raw.meta.engine || 'python_deterministic'),
             truncated: Boolean(raw.meta.truncated),
             limits: {
-                max_steps: toPositiveInt(raw.meta?.limits?.max_steps, DEFAULT_MAX_STEPS),
-                timeout_ms: toPositiveInt(raw.meta?.limits?.timeout_ms, DEFAULT_TIMEOUT_MS),
+                max_steps: toPositiveInt(raw.meta?.limits?.max_steps, MAX_STEPS),
+                timeout_ms: toPositiveInt(raw.meta?.limits?.timeout_ms, TIMEOUT_MS),
             },
             duration_ms: Math.max(0, Number(raw.meta.duration_ms) || 0),
         }
@@ -114,6 +46,7 @@ function sanitizeTrace(raw: any): ExecutionTrace {
 
     return {
         steps,
+        stderr: typeof raw?.stderr === 'string' ? raw.stderr : undefined,
         finalOutput: typeof raw?.finalOutput === 'string' ? raw.finalOutput : '',
         error: typeof raw?.error === 'string' ? raw.error : undefined,
         error_code: typeof raw?.error_code === 'string' ? raw.error_code : undefined,
@@ -121,111 +54,79 @@ function sanitizeTrace(raw: any): ExecutionTrace {
     };
 }
 
+export function localAnalysis(mode: AnalysisMode, language: LanguageId, code: string, signal: AbortSignal) {
+    return new Promise<CallGraph | ExecutionTrace>((resolve, reject) => {
+        const worker = mode === 'graph'
+            ? new Worker(new URL('./graph.worker.ts', import.meta.url), { type: 'module' })
+            : new Worker(new URL('./trace.worker.ts', import.meta.url), { type: 'module' });
+        const stop = () => {
+            worker.terminate();
+            clearTimeout(timer);
+            signal.removeEventListener('abort', cancel);
+        };
+        const cancel = () => { stop(); reject(new Error('Cancelled')); };
+        const timer = setTimeout(() => { stop(); reject(new Error('Worker timed out. Try a shorter program.')); }, 20000);
+        signal.addEventListener('abort', cancel);
+        worker.onerror = () => { stop(); reject(new Error('Could not load the analyzer. Check your connection and retry.')); };
+        worker.onmessage = ({ data }) => {
+            stop();
+            if (data.error) reject(new Error(data.error));
+            else resolve(data.result);
+        };
+        worker.postMessage({ code, language, mode });
+    });
+}
+
 export function useCodeAnalysis() {
+    const { recordVisualizerRun } = useAnalytics();
     const [isAnalyzing, setIsAnalyzing] = useState(false);
     const [callGraph, setCallGraph] = useState<CallGraph | null>(null);
     const [executionTrace, setExecutionTrace] = useState<ExecutionTrace | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const requestSeqRef = useRef(0);
+    const [error, setError] = useState('');
+    const pending = useRef<AbortController>();
 
-    const analyzeCallGraph = useCallback(async (code: string, language: string): Promise<CallGraph | null> => {
-        if (!code.trim()) {
-            setError('Please enter some code');
-            return null;
+    useEffect(() => () => pending.current?.abort(), []);
+
+    const reset = useCallback((clear = true) => {
+        pending.current?.abort();
+        if (clear) {
+            setCallGraph(null);
+            setExecutionTrace(null);
         }
-
-        setIsAnalyzing(true);
-        setError(null);
-        const reqId = ++requestSeqRef.current;
-
-        try {
-            const raw = await graphragAPI.analyzeVisualizer({
-                mode: 'graph',
-                code,
-                language,
-                max_steps: DEFAULT_MAX_STEPS,
-                timeout_ms: DEFAULT_TIMEOUT_MS,
-            });
-            if (reqId !== requestSeqRef.current) return null;
-
-            const graph = sanitizeGraph(raw);
-            if (!graph.nodes.length && !graph.edges.length) {
-                throw new Error('Analyzer returned empty graph');
-            }
-
-            setCallGraph(graph);
-            return graph;
-        } catch (e) {
-            if (reqId === requestSeqRef.current) {
-                const rawMsg = e instanceof Error ? e.message : 'Failed to analyze code';
-                const errorMsg = mapVisualizerError(rawMsg, 'Failed to analyze code');
-                setError(errorMsg);
-            }
-            return null;
-        } finally {
-            if (reqId === requestSeqRef.current) {
-                setIsAnalyzing(false);
-            }
-        }
-    }, []);
-
-    const analyzeExecution = useCallback(async (code: string, language: string): Promise<ExecutionTrace | null> => {
-        if (!code.trim()) {
-            setError('Please enter some code');
-            return null;
-        }
-
-        setIsAnalyzing(true);
-        setError(null);
-        const reqId = ++requestSeqRef.current;
-
-        try {
-            const raw = await graphragAPI.analyzeVisualizer({
-                mode: 'execution',
-                code,
-                language,
-                max_steps: DEFAULT_MAX_STEPS,
-                timeout_ms: DEFAULT_TIMEOUT_MS,
-                allow_execution: true,
-            });
-            if (reqId !== requestSeqRef.current) return null;
-
-            const trace = sanitizeTrace(raw);
-            if (!trace.steps.length && !trace.error && !trace.finalOutput) {
-                throw new Error('Analyzer returned empty execution trace');
-            }
-
-            setExecutionTrace(trace);
-            return trace;
-        } catch (e) {
-            if (reqId === requestSeqRef.current) {
-                const rawMsg = e instanceof Error ? e.message : 'Failed to trace execution';
-                const errorMsg = mapVisualizerError(rawMsg, 'Failed to trace execution');
-                setError(errorMsg);
-            }
-            return null;
-        } finally {
-            if (reqId === requestSeqRef.current) {
-                setIsAnalyzing(false);
-            }
-        }
-    }, []);
-
-    const reset = useCallback(() => {
-        requestSeqRef.current += 1;
-        setCallGraph(null);
-        setExecutionTrace(null);
-        setError(null);
+        setError('');
         setIsAnalyzing(false);
     }, []);
 
-    return {
-        isAnalyzing,
-        callGraph,
-        executionTrace,
-        error,
-        analyzeCallGraph,
-        analyzeExecution,
-        reset,
-    };
+    const analyze = useCallback(async (mode: AnalysisMode, language: LanguageId, code: string, stdin = '', record = true) => {
+        reset(false);
+        if (!code.trim()) return setError('Enter some code first.');
+        if (code.length > MAX_CHARS) return setError('Use a snippet of up to 50,000 characters.');
+        const controller = new AbortController();
+        pending.current = controller;
+        const { signal } = controller;
+        setIsAnalyzing(true);
+        if (mode === 'execution') setExecutionTrace(null);
+        try {
+            const compiled = language === 'java' || language === 'cpp';
+            const result = mode === 'execution' && (language === 'python' || compiled)
+                ? sanitizeTrace(await graphragAPI.analyzeVisualizer({
+                    mode, language, code, max_steps: MAX_STEPS, timeout_ms: compiled ? 8000 : TIMEOUT_MS, allow_execution: true,
+                    ...(compiled && { stdin, record_trace: record }),
+                }, signal))
+                : await localAnalysis(mode, language, code, signal);
+            if (signal.aborted) return;
+            if ('nodes' in result) setCallGraph(result);
+            else if (result.steps.length || (compiled && !record && (!result.error || result.finalOutput))) {
+                setExecutionTrace(result);
+                recordVisualizerRun({ success: !result.error && !result.meta?.truncated });
+            }
+            else setError(result.error || 'No executable steps found.');
+        } catch (e) {
+            if (!signal.aborted) setError(e instanceof Error ? e.message : 'Analysis failed.');
+        } finally {
+            if (!signal.aborted) setIsAnalyzing(false);
+        }
+    }, [reset, recordVisualizerRun]);
+
+    return { isAnalyzing, callGraph, executionTrace, error, analyze, reset };
 }
