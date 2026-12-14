@@ -274,9 +274,9 @@ const javascriptBigO: BigOExample[] = [
     }
     return result;
 }`,
-        correctComplexity: 'O(2^n)',
-        options: ['O(n)', 'O(n²)', 'O(n log n)', 'O(2^n)'],
-        explanation: 'Generating all subsets of a set = 2^n subsets.',
+        correctComplexity: 'O(n · 2^n)',
+        options: ['O(n)', 'O(n²)', 'O(n log n)', 'O(n · 2^n)'],
+        explanation: 'The 2^n subsets contain n · 2^(n−1) items in total. The spread operator copies them.',
         language: 'javascript'
     },
     {
@@ -491,9 +491,9 @@ const typescriptBigO: BigOExample[] = [
     }
     return result;
 }`,
-        correctComplexity: 'O(n!)',
-        options: ['O(n)', 'O(n²)', 'O(2^n)', 'O(n!)'],
-        explanation: 'Generating all permutations = n! permutations.',
+        correctComplexity: 'O(n² · n!)',
+        options: ['O(n)', 'O(n²)', 'O(2^n)', 'O(n² · n!)'],
+        explanation: 'Each recursion level copies n! partial permutations. Their lengths grow from one to n, adding a quadratic factor.',
         language: 'typescript'
     },
     {
@@ -520,19 +520,12 @@ const typescriptBigO: BigOExample[] = [
         language: 'typescript'
     },
     {
-        code: `function memoize<T extends (...args: any[]) => any>(fn: T): T {
-    const cache = new Map<string, ReturnType<T>>();
-    return ((...args: Parameters<T>) => {
-        const key = JSON.stringify(args);
-        if (cache.has(key)) return cache.get(key)!;
-        const result = fn(...args);
-        cache.set(key, result);
-        return result;
-    }) as T;
+        code: `function alreadySeen(cache: Map<number, boolean>, id: number) {
+    return cache.has(id);
 }`,
         correctComplexity: 'O(1)',
         options: ['O(1)', 'O(n)', 'O(log n)', 'O(n²)'],
-        explanation: 'With memoization, repeated calls are O(1) cache lookups.',
+        explanation: 'A numeric key takes one average-case hash lookup, independent of the number of entries.',
         language: 'typescript'
     },
     {
@@ -549,7 +542,8 @@ const typescriptBigO: BigOExample[] = [
         language: 'typescript'
     },
     {
-        code: `function flattenObject(obj: Record<string, any>, prefix = ''): Record<string, any> {
+        code: `// Assume bounded depth and key lengths
+function flattenObject(obj: Record<string, any>, prefix = ''): Record<string, any> {
     const result: Record<string, any> = {};
     for (const [key, value] of Object.entries(obj)) {
         const newKey = prefix ? \`\${prefix}.\${key}\` : key;
@@ -563,7 +557,7 @@ const typescriptBigO: BigOExample[] = [
 }`,
         correctComplexity: 'O(n)',
         options: ['O(1)', 'O(n)', 'O(n²)', 'O(log n)'],
-        explanation: 'Visits each key-value pair once in total.',
+        explanation: 'With bounded nesting depth and bounded key lengths, each field takes constant work.',
         language: 'typescript'
     }
 ];

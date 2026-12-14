@@ -18,9 +18,9 @@ export const DEFAULT_LANGUAGE = 'python';
 
 // Practice mode supports only languages that have genuine hardcoded examples.
 export const PRACTICE_MODE_LANGUAGE_SUPPORT: ModeLanguageSupport = {
-    parsons: ['python', 'javascript'],
+    parsons: SUPPORTED_LANGUAGES.map(l => l.id),
     surgery: ['python', 'javascript', 'typescript', 'java', 'cpp', 'go', 'rust'],
-    eli5: ['python'],
+    eli5: SUPPORTED_LANGUAGES.map(l => l.id),
     faded: ['python', 'javascript', 'typescript', 'java', 'cpp', 'go', 'rust'],
     mental: ['python', 'javascript', 'typescript', 'java', 'cpp', 'go', 'rust'],
     'rubber-duck': ['python', 'javascript', 'typescript', 'java', 'cpp', 'go', 'rust'],

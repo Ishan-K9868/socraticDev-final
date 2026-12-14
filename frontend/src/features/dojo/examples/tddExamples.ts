@@ -54,8 +54,8 @@ export const TDD_EXAMPLES: TDDExample[] = [
             { id: "5", description: "Empty string", input: 'is_palindrome("")', expectedOutput: "True", isHidden: true }
         ],
         solution: `def is_palindrome(s: str) -> bool:
-    cleaned = ''.join(c.lower() for c in s if c.isalnum())
-    return cleaned == cleaned[::-1]`
+    cleaned = ''.join(c.lower() for c in s if c.isalpha() or c.isdigit())
+    return all(cleaned[i] == cleaned[-1-i] for i in range(len(cleaned) // 2))`
     },
     {
         title: "FizzBuzz",

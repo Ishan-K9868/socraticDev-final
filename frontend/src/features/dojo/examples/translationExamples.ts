@@ -1,5 +1,4 @@
 // Code Translation Hardcoded Examples
-// 15 examples per translation pair × 7 pairs = 105 examples
 
 export interface TranslationExample {
     sourceCode: string;
@@ -41,10 +40,10 @@ const squared = numbers.map(x => x ** 2);`,
         sourceLanguage: 'Python',
         targetLanguage: 'JavaScript',
         correctSolution: `function getValue(obj, key, defaultVal = null) {
-    return obj[key] ?? defaultVal;
+    return Object.hasOwn(obj, key) ? obj[key] : defaultVal;
 }`,
-        hints: ['Use nullish coalescing ?? for default values', 'JavaScript uses bracket notation for dynamic keys'],
-        explanation: 'Python dict.get() with default translates to JavaScript nullish coalescing ??.'
+        hints: ['Check key presence with Object.hasOwn', 'JavaScript uses bracket notation for dynamic keys'],
+        explanation: 'Use a default for missing keys while preserving existing null values.'
     },
     {
         sourceCode: `words = "hello world".split()
@@ -298,16 +297,26 @@ for (const result of results) {
 // Export all translation examples
 export const TRANSLATION_EXAMPLES: Record<string, TranslationExample[]> = {
     python_to_javascript: pythonToJS,
-    javascript_to_python: pythonToJS.map(e => ({
-        ...e,
+    javascript_to_python: pythonToJS.map((e, i) => ({
+        hints: [['Start with def', 'Use an f-string'], ['Use a list comprehension', 'Square each x with **'],
+            ['Use a default parameter', 'Use dictionary.get'], ['Call split on the text', 'Call join on the separator'],
+            ['Use a list comprehension', 'Filter with if and %']][i],
         sourceCode: e.correctSolution,
+        explanation: e.explanation,
         targetLanguage: 'Python',
         sourceLanguage: 'JavaScript',
         correctSolution: e.sourceCode
     })),
-    python_to_typescript: pythonToJS.map(e => ({
+    python_to_typescript: pythonToJS.map((e, i) => ({
         ...e,
-        targetLanguage: 'TypeScript'
+        targetLanguage: 'TypeScript',
+        correctSolution: [
+            'function greet(name: string): string {\n    return `Hello, ${name}!`;\n}',
+            'const numbers: number[] = [1, 2, 3, 4, 5];\nconst squared = numbers.map(x => x ** 2);',
+            'function getValue<T>(obj: Record<string, T>, key: string, defaultVal: T | null = null): T | null {\n    return Object.hasOwn(obj, key) ? obj[key] : defaultVal;\n}',
+            'const words: string[] = "hello world".split(" ");\nconst joined: string = words.join(" ");',
+            'const result: number[] = numbers.filter(x => x % 2 === 0);',
+        ][i]
     })),
     callback_to_promise: callbackToPromise,
     promise_to_async_await: promiseToAsync,

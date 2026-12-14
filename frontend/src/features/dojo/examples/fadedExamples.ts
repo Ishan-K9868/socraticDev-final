@@ -1,3 +1,4 @@
+import { programs } from "./fundamentals";
 // Faded Examples (Fill-in-the-blank) Hardcoded Examples
 // Language-specific examples for each supported language
 
@@ -315,13 +316,12 @@ const typescriptFaded: FadedExample[] = [
     return arg;
 }
 const result = identity<string>("hello");`,
-        template: `function identity___(___ arg: ___): ___ {
+        template: `function identity___(arg: ___): ___ {
     return arg;
 }
 const result = identity<___>("hello");`,
         blanks: [
             { id: '1', position: 17, answer: '<T>', hint: 'Generic type parameter', length: 3 },
-            { id: '2', position: 21, answer: 'T', hint: 'Argument type', length: 1 },
             { id: '3', position: 28, answer: 'T', hint: 'Argument type', length: 1 },
             { id: '4', position: 31, answer: 'T', hint: 'Return type', length: 1 },
             { id: '5', position: 80, answer: 'string', hint: 'Type argument', length: 6 }
@@ -520,6 +520,20 @@ export const FADED_EXAMPLES: Record<string, FadedExample[]> = {
     go: goFaded,
     rust: rustFaded
 };
+for (const [language, snippets] of Object.entries(programs)) {
+    const fullCode = snippets[3];
+    const position = fullCode.indexOf('< 5');
+    FADED_EXAMPLES[language].push({
+        title: 'Counting Game', language, fullCode,
+        description: 'Print zero through four, one number at a time',
+        template: fullCode.replace('< 5', '___ 5').replace('+= 1', '___ 1'),
+        blanks: [
+            { id: '1', position, answer: '<', hint: 'Stop before five', length: 1 },
+            { id: '2', position: fullCode.indexOf('+='), answer: '+=', hint: 'Add and assign', length: 2 },
+        ],
+    });
+}
+
 
 export function getRandomFadedExample(language: string): FadedExample {
     const examples = FADED_EXAMPLES[language] || FADED_EXAMPLES.python;

@@ -1,5 +1,5 @@
+import { programs } from "./fundamentals";
 // Mental Compiler Hardcoded Examples
-// 15 examples per language × 7 languages = 105 examples
 
 export interface MentalExample {
     title: string;
@@ -692,6 +692,19 @@ fmt.Println(val, ok)`,
         }
     ]
 };
+for (const [language, snippets] of Object.entries(programs)) {
+    MENTAL_EXAMPLES[language].push({
+        title: 'At the Boundary', language,
+        code: snippets[1], description: 'Decide which branch runs at the exact cutoff.',
+        expectedOutput: 'You can vote!', wrongOptions: ['Too young to vote', '18', 'Nothing'],
+        traceSteps: [
+            { line: 1, variables: { age: '18' }, explanation: 'Start with an age of exactly 18.' },
+            { line: 2, variables: { age: '18' }, explanation: 'Greater than or equal includes equality.' },
+            { line: 3, variables: { age: '18' }, explanation: 'Only the first branch runs.' },
+        ],
+    });
+}
+
 
 export function getRandomMentalExample(language: string): MentalExample {
     const examples = MENTAL_EXAMPLES[language] || MENTAL_EXAMPLES.python;

@@ -1,5 +1,7 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useAnalytics } from '../analytics/useAnalytics';
 import DojoHub from './DojoHub';
+import { Landscape, Sprite } from './Art';
 import ParsonsChallenge from './ParsonsChallenge';
 import CodeSurgery from './CodeSurgery';
 import ELI5Challenge from './ELI5Challenge';
@@ -10,847 +12,482 @@ import CodeTranslation from './CodeTranslation';
 import PatternDetective from './PatternDetective';
 import BigOBattle from './BigOBattle';
 import TDDChallenge from './TDDChallenge';
-import CouncilChallenge from './CouncilChallenge';
-import { ChallengeType, DojoStats } from './types';
-import { useSRS } from '../srs/useSRS';
-import { generateFlashcardsWithGemini } from '../../services/gemini';
-import { GeneratedCardCandidate } from '../srs/types';
-import GeneratedCardReviewModal from '../srs/GeneratedCardReviewModal';
-import { useAnalytics } from '../analytics/useAnalytics';
-import { DebateTerminalButton, SocraticDebatePanel, useSocraticDebate } from './debate';
-import type { DebateContext } from './debate';
+import StudyTools from './StudyTools';
+import { SUPPORTED_LANGUAGES } from './constants';
+import { generate } from './generate';
+import {
+    award,
+    dailyRun,
+    decks,
+    games,
+    languageName,
+    loadProgress,
+    localDay,
+    pairs,
+    pairLabels,
+    practiceLanguage,
+    runFor,
+    type Mode,
+    type Examples,
+    type Stage,
+    type GameProps,
+    type Finish,
+} from './arcade';
+import './dojo.css';
 
-// Re-export for convenience
-export { SUPPORTED_LANGUAGES } from './constants';
+export { SUPPORTED_LANGUAGES };
 
-const TOPIC_SUGGESTIONS: Record<ChallengeType, string[]> = {
-    parsons: ['binary search', 'bubble sort', 'linked list traversal', 'fibonacci', 'factorial'],
-    surgery: ['async/await', 'array manipulation', 'string parsing', 'API calls', 'form validation'],
-    eli5: ['for loops', 'recursion', 'if statements', 'functions', 'arrays'],
-    faded: ['factorial function', 'palindrome check', 'sum of array', 'find maximum', 'reverse string'],
-    mental: ['loops and conditions', 'recursion trace', 'array methods', 'string operations', 'math expressions'],
-    'rubber-duck': ['debugging', 'code review', 'refactoring'],
-    translation: ['python to javascript', 'callbacks to promises', 'OOP to functional'],
-    pattern: ['singleton', 'factory', 'observer', 'strategy'],
-    tdd: ['calculator', 'todo list', 'validation'],
-    bigo: ['sorting algorithms', 'search algorithms', 'nested loops', 'recursive functions'],
-    council: ['monolith vs microservices', 'REST vs GraphQL', 'SQL vs NoSQL', 'synchronous vs async', 'testing strategy'],
+interface Result extends Finish {
+    points: number;
+    stage: Stage;
+}
+interface Run {
+    stages: Stage[];
+    history: Result[];
+    daily: boolean;
+    review: boolean;
+    day: number;
+    pair: string;
+    id: number;
+}
+const boards = {
+    faded: FadedExamples,
+    parsons: ParsonsChallenge,
+    surgery: CodeSurgery,
+    mental: MentalCompiler,
+    'rubber-duck': RubberDuckDebugger,
+    eli5: ELI5Challenge,
+    translation: CodeTranslation,
+    pattern: PatternDetective,
+    bigo: BigOBattle,
+    tdd: TDDChallenge,
 };
 
-const DOJO_REVISION_FOCUS: Record<ChallengeType, string> = {
-    parsons: 'code ordering, control flow correctness, identifying distractor lines',
-    surgery: 'bug localization, root-cause reasoning, and safe fixes',
-    eli5: 'clear explanations, simplification, and avoiding jargon',
-    faded: 'reconstructing missing code and syntax recall',
-    mental: 'step-by-step execution simulation and trace accuracy',
-    'rubber-duck': 'debug reasoning, hypothesis testing, and reflection',
-    translation: 'equivalent constructs across languages and idiomatic mapping',
-    pattern: 'design pattern recognition and code smell detection',
-    tdd: 'test-driven workflow, edge cases, and incremental implementation',
-    bigo: 'time/space complexity identification and tradeoff reasoning',
-    council: 'architectural tradeoff analysis, synthesis of contradictory expert opinions, and defensible decision-making',
-};
+function revealAnswer(puzzle: Examples[Mode]) {
+    if ('solution' in puzzle) return Array.isArray(puzzle.solution) ? puzzle.solution.join('\n') : puzzle.solution;
+    if ('correctCode' in puzzle) return puzzle.correctCode;
+    if ('fullCode' in puzzle) return puzzle.fullCode;
+    if ('correctSolution' in puzzle) return puzzle.correctSolution;
+    if ('keyPoints' in puzzle) return puzzle.keyPoints.join(' ') + ' ' + puzzle.question + ' ' + puzzle.answer;
+    if ('expectedOutput' in puzzle) return puzzle.expectedOutput;
+    return puzzle.explanation;
+}
 
-const DOJO_DEFAULT_TOPIC_LABEL: Record<ChallengeType, string> = {
-    parsons: 'code ordering',
-    surgery: 'bug fixing',
-    eli5: 'explanation clarity',
-    faded: 'fill in the blanks',
-    mental: 'execution tracing',
-    'rubber-duck': 'debug reasoning',
-    translation: 'code translation',
-    pattern: 'pattern detection',
-    tdd: 'test-driven development',
-    bigo: 'complexity analysis',
-    council: 'architectural decision',
-};
-
-function buildDojoFlashcardPrompt(params: {
-    challenge: ChallengeType;
-    topic: string;
+function Round({
+    run,
+    language,
+    ai,
+    next,
+    leave,
+    onResult,
+    changePair,
+}: {
+    run: Run;
     language: string;
-    useAI: boolean;
-    score?: number;
-    totalPoints?: number;
-    completedCount?: number;
-}): string {
-    const {
-        challenge,
-        topic,
-        language,
-        useAI,
-        score,
-        totalPoints,
-        completedCount,
-    } = params;
-
-    const scoreLine = typeof score === 'number' ? `Latest score: ${score}` : 'Latest score: n/a (in-progress challenge)';
-    const historyLine = Number.isFinite(totalPoints) && Number.isFinite(completedCount)
-        ? `Dojo progress: ${completedCount} challenges completed, ${totalPoints} total points`
-        : 'Dojo progress: n/a';
-
-    return [
-        'Generate exactly 3 concise revision flashcards.',
-        `Current dojo mode: ${challenge}`,
-        `Topic: ${topic}`,
-        `Language: ${language}`,
-        `Challenge source mode: ${useAI ? 'AI' : 'Practice'}`,
-        scoreLine,
-        historyLine,
-        `Focus areas for this dojo mode: ${DOJO_REVISION_FOCUS[challenge]}`,
-        'Card goals:',
-        '- 1 concept card',
-        '- 1 common mistake / debugging card',
-        '- 1 practical application card',
-        'Keep cards specific to this dojo context, not generic programming trivia.',
-    ].join('\n');
-}
-
-function getVisibleDojoContext(): { title?: string; description?: string } {
-    if (typeof document === 'undefined') return {};
-
-    const titleNode = document.querySelector('.challenge-container h1');
-    const descNode = document.querySelector('.challenge-container h1 + p');
-
-    const title = titleNode?.textContent?.replace(/\s+/g, ' ').trim();
-    const description = descNode?.textContent?.replace(/\s+/g, ' ').trim();
-
-    return {
-        title: title || undefined,
-        description: description || undefined,
-    };
-}
-
-/** Extract visible code and user answer from the DOM for debate context.
- *  Uses multiple strategies to cover ALL challenge DOM structures:
- *  - CodeSurgery: each line is a separate `<pre class="font-mono">` element
- *  - Parsons: code is in `<code>` elements inside sortable items
- *  - BigO/TDD/Faded: code in `<pre>` blocks (sometimes with code children)
- *  - Monaco editor: `.view-lines` elements
- */
-function extractDebateContext(
-    challengeType: ChallengeType,
-    topic: string,
-    language: string,
-    score?: number,
-): DebateContext {
-    if (typeof document === 'undefined') {
-        return { challengeType, topic, language, score };
-    }
-
-    let code: string | undefined;
-
-    // Strategy 1: Collect all per-line `<pre>` elements with font-mono class
-    // CodeSurgery renders each code line as an individual <pre class="font-mono ...">
-    const monoPreEls = document.querySelectorAll('pre.font-mono');
-    if (monoPreEls.length > 1) {
-        // Multiple pre.font-mono elements = per-line rendering (CodeSurgery pattern)
-        const lines = Array.from(monoPreEls)
-            .map(el => el.textContent?.trimEnd() ?? '')
-            .filter((_, i, arr) => {
-                // Skip if this is inside a "correct code" solution section
-                const parent = arr.length > 0 ? monoPreEls[i]?.closest('.bg-green-500\\/10') : null;
-                return !parent;
-            });
-        if (lines.length > 0) code = lines.join('\n');
-    }
-
-    // Strategy 2: Collect all <code> elements (Parsons sortable blocks)
-    if (!code) {
-        const codeEls = document.querySelectorAll('.challenge-container code, [class*="sortable"] code, code.whitespace-pre');
-        if (codeEls.length > 0) {
-            const lines = Array.from(codeEls)
-                .map(el => el.textContent?.trim())
-                .filter(Boolean);
-            if (lines.length > 0) code = lines.join('\n');
-        }
-    }
-
-    // Strategy 3: Single large <pre> block (BigO, TDD, Faded examples)
-    if (!code) {
-        const preBlock = document.querySelector('pre code') || document.querySelector('pre');
-        if (preBlock?.textContent?.trim()) {
-            const text = preBlock.textContent.trim();
-            if (text.length > 5) code = text; // Avoid grabbing tiny UI fragments
-        }
-    }
-
-    // Strategy 4: Monaco editor content
-    if (!code) {
-        const monacoEl = document.querySelector('.monaco-editor .view-lines');
-        if (monacoEl?.textContent?.trim()) code = monacoEl.textContent.trim();
-    }
-
-    // Grab user answer from textareas / contenteditable (broadened selectors)
-    const textareaEl = document.querySelector<HTMLTextAreaElement>(
-        'textarea, [contenteditable="true"]',
-    );
-    const userAnswer = textareaEl?.value?.trim() || textareaEl?.textContent?.trim() || undefined;
-
-    // Get visible title/description
-    const ui = getVisibleDojoContext();
-    const challengeState = ui.description || ui.title || undefined;
-
-    return { challengeType, topic, language, code, userAnswer, score, challengeState };
-}
-
-function getDefaultTopicForChallenge(challenge: ChallengeType): string {
-    return DOJO_DEFAULT_TOPIC_LABEL[challenge];
-}
-
-interface CompletionContext {
-    challenge: ChallengeType;
-    topic: string;
-    language: string;
-    score: number;
-}
-
-function DojoPage() {
-    type SaveSummary = { inserted: number; duplicates: number; rejected: number };
-    type HintCurve = { d: string; arrowD: string };
-    type Viewport = { width: number; height: number };
-    const { settings, addGeneratedCards } = useSRS();
-    const { recordChallenge } = useAnalytics();
-    const [activeChallenge, setActiveChallenge] = useState<ChallengeType | null>(null);
-    const [activeTopic, setActiveTopic] = useState('');
-    const [completionContext, setCompletionContext] = useState<CompletionContext | null>(null);
-    const [selectedLanguage, setSelectedLanguage] = useState(() => {
-        return localStorage.getItem('dojo-language') || 'python';
-    });
-    const [useAI, setUseAI] = useState(() => {
-        return localStorage.getItem('dojo-use-ai') === 'true';
-    });
-    const [isGeneratingCards, setIsGeneratingCards] = useState(false);
-    const [generatedCards, setGeneratedCards] = useState<GeneratedCardCandidate[]>([]);
-    const [generationEngine, setGenerationEngine] = useState<'gemini' | 'bedrock' | 'fallback'>('fallback');
-    const [generationReason, setGenerationReason] = useState<string | undefined>(undefined);
-    const [generationModalOpen, setGenerationModalOpen] = useState(false);
-    const [saveSummary, setSaveSummary] = useState<SaveSummary | null>(null);
-    const [hintCurve, setHintCurve] = useState<HintCurve | null>(null);
-    const [viewport, setViewport] = useState<Viewport>({ width: 1440, height: 900 });
-    const toastTimeoutRef = useRef<number | null>(null);
-    const challengeStartedAtRef = useRef<number | null>(null);
-    const hintTextRef = useRef<HTMLSpanElement | null>(null);
-    const generateButtonRef = useRef<HTMLButtonElement | null>(null);
-
-    // ── Debate system ────────────────────────────────────────────────────
-    // Use state so context is re-extracted on demand (when panel opens)
-    const [debateContext, setDebateContext] = useState<DebateContext>(() => ({
-        challengeType: 'parsons', topic: 'general', language: selectedLanguage,
-    }));
-
-    const refreshDebateContext = useCallback(() => {
-        const type = activeChallenge || completionContext?.challenge || 'parsons';
-        const top = activeTopic || completionContext?.topic || 'general';
-        const lang = selectedLanguage;
-        const sc = completionContext?.score;
-        const ctx = extractDebateContext(type, top, lang, sc);
-        setDebateContext(ctx);
-        return ctx;
-    }, [activeChallenge, activeTopic, selectedLanguage, completionContext]);
-
-    const debate = useSocraticDebate(debateContext);
-
-    const [stats, setStats] = useState<DojoStats>(() => {
-        const saved = localStorage.getItem('dojo-stats');
-        if (saved) {
-            try {
-                return JSON.parse(saved);
-            } catch {
-                // Fall through to default
-            }
-        }
-        return {
-            totalPoints: 0,
-            challengesCompleted: 0,
-            currentStreak: 0,
-            longestStreak: 0,
-            badges: [],
-            categoryProgress: {
-                parsons: 0,
-                surgery: 0,
-                eli5: 0,
-                faded: 0,
-                mental: 0,
-                'rubber-duck': 0,
-                translation: 0,
-                pattern: 0,
-                tdd: 0,
-                bigo: 0
-            }
-        };
-    });
-
-    const handleLanguageChange = useCallback((lang: string) => {
-        setSelectedLanguage(lang);
-        localStorage.setItem('dojo-language', lang);
-    }, []);
-
-    const handleAIToggle = useCallback((value: boolean) => {
-        setUseAI(value);
-        localStorage.setItem('dojo-use-ai', value.toString());
-    }, []);
-
+    ai: boolean;
+    next: (result: Result) => void;
+    leave: () => void;
+    onResult: (result: Result, seconds: number) => void;
+    changePair: (pair: string) => void;
+}) {
+    const stage = run.stages[run.history.length];
+    const { mode, index } = stage;
+    const [name, , tag, tint] = games[mode];
+    const [sample] = useState(() => decks(language, run.pair)[mode][index]);
+    const custom = !run.review && ai && !['rubber-duck', 'tdd'].includes(mode);
+    const [bypass, skipAI] = useState(false);
+    const [loading, wait] = useState(custom);
+    const [generated, setGenerated] = useState<Examples[Mode] | undefined>(stage.puzzle);
+    const [result, setResult] = useState<Result>();
+    const [notice, notify] = useState('');
+    const [tips, setTips] = useState<string[]>([]);
+    const [errors, setErrors] = useState(0);
+    const settled = useRef(false);
+    const [paused, setPaused] = useState(false);
+    const startTime = useRef(Date.now());
+    const target = useRef<HTMLDivElement>(null);
+    const last = run.history.length === run.stages.length - 1;
+    const combo = run.history
+        .slice()
+        .reverse()
+        .findIndex((r) => !r.won);
+    const streak = combo < 0 ? run.history.length : combo;
+    const points = Math.max(20, 100 - 10 * (tips.length + errors)) + streak * 5;
+    const aiLanguage =
+        mode === 'pattern'
+            ? 'typescript'
+            : 'sourceLanguage' in sample
+              ? sample.sourceLanguage + ' to ' + sample.targetLanguage
+              : language;
+    const lang = generated ? aiLanguage : practiceLanguage(mode, language);
+    const puzzle = generated || sample;
     useEffect(() => {
+        if (!custom || bypass) return;
+        let alive = true;
+        // Skip the first mount in development StrictMode and ignore stale results.
+        const timer = setTimeout(() => {
+            generate(mode, aiLanguage, sample)
+                .then((value) => {
+                    if (alive) setGenerated(value);
+                })
+                .catch(() => {})
+                .finally(() => {
+                    if (alive) {
+                        startTime.current = Date.now();
+                        wait(false);
+                    }
+                });
+        }, 0);
         return () => {
-            if (toastTimeoutRef.current !== null) {
-                window.clearTimeout(toastTimeoutRef.current);
-            }
+            alive = false;
+            clearTimeout(timer);
         };
-    }, []);
-
+    }, [bypass, custom, aiLanguage, mode, sample]);
     useEffect(() => {
-        if (!activeChallenge) {
-            setHintCurve(null);
-            return;
-        }
+        if (result) target.current?.querySelector('button')?.focus({ preventScroll: true });
+        if (result || notice) target.current?.scrollIntoView({ block: 'nearest' });
+    }, [result, notice]);
 
-        const computeCurve = () => {
-            if (!hintTextRef.current || !generateButtonRef.current) return;
-            setViewport({ width: window.innerWidth, height: window.innerHeight });
-            const textRect = hintTextRef.current.getBoundingClientRect();
-            const buttonRect = generateButtonRef.current.getBoundingClientRect();
-
-            const startX = textRect.left + Math.min(textRect.width * 0.9, textRect.width - 4);
-            const startY = textRect.bottom + 8;
-            const endX = buttonRect.left + buttonRect.width / 2;
-            const endY = buttonRect.top - 8;
-
-            const deltaY = Math.max(80, endY - startY);
-            const c1X = Math.max(startX + 6, startX + (endX - startX) * 0.1 + 26);
-            const c1Y = startY + deltaY * 0.24;
-            const c2X = endX + 42;
-            const c2Y = startY + deltaY * 0.82;
-
-            const d = `M ${startX.toFixed(1)} ${startY.toFixed(1)} C ${c1X.toFixed(1)} ${c1Y.toFixed(1)}, ${c2X.toFixed(1)} ${c2Y.toFixed(1)}, ${endX.toFixed(1)} ${endY.toFixed(1)}`;
-
-            const approachX = c2X;
-            const approachY = c2Y;
-            const vx = endX - approachX;
-            const vy = endY - approachY;
-            const len = Math.hypot(vx, vy) || 1;
-            const ux = vx / len;
-            const uy = vy / len;
-            const px = -uy;
-            const py = ux;
-            const tipX = endX;
-            const tipY = endY;
-            const wing = 6.5;
-            const back = 10;
-            const leftX = tipX - ux * back + px * wing;
-            const leftY = tipY - uy * back + py * wing;
-            const rightX = tipX - ux * back - px * wing;
-            const rightY = tipY - uy * back - py * wing;
-            const arrowD = `M ${leftX.toFixed(1)} ${leftY.toFixed(1)} L ${tipX.toFixed(1)} ${tipY.toFixed(1)} L ${rightX.toFixed(1)} ${rightY.toFixed(1)}`;
-
-            setHintCurve({ d, arrowD });
-        };
-
-        computeCurve();
-        window.addEventListener('resize', computeCurve);
-        window.addEventListener('orientationchange', computeCurve);
-        return () => {
-            window.removeEventListener('resize', computeCurve);
-            window.removeEventListener('orientationchange', computeCurve);
-        };
-    }, [activeChallenge]);
-
-    const getRandomTopic = (type: ChallengeType) => {
-        const topics = TOPIC_SUGGESTIONS[type] || ['general programming'];
-        return topics[Math.floor(Math.random() * topics.length)];
-    };
-
-    const handleSelectChallenge = useCallback((challenge: ChallengeType) => {
-        // Keep topic stable for the lifetime of a challenge to avoid accidental
-        // regeneration/switching on unrelated state updates.
-        setActiveTopic(useAI ? getRandomTopic(challenge) : getDefaultTopicForChallenge(challenge));
-        setActiveChallenge(challenge);
-        setCompletionContext(null);
-        challengeStartedAtRef.current = Date.now();
-    }, [useAI]);
-
-    const handleChallengeComplete = useCallback((score: number) => {
-        if (!activeChallenge) return;
-        const uiContext = getVisibleDojoContext();
-        const resolvedTopic = uiContext.title || activeTopic || getDefaultTopicForChallenge(activeChallenge);
-
-        const newStats: DojoStats = {
-            ...stats,
-            totalPoints: stats.totalPoints + score,
-            challengesCompleted: stats.challengesCompleted + 1,
-            categoryProgress: {
-                ...stats.categoryProgress,
-                [activeChallenge]: (stats.categoryProgress[activeChallenge] || 0) + 1
-            }
-        };
-
-        if (newStats.challengesCompleted === 1 && !newStats.badges.includes('???')) {
-            newStats.badges.push('???');
-        }
-        if (newStats.challengesCompleted === 10 && !newStats.badges.includes('??')) {
-            newStats.badges.push('??');
-        }
-        if (newStats.totalPoints >= 500 && !newStats.badges.includes('?')) {
-            newStats.badges.push('?');
-        }
-        if (newStats.totalPoints >= 1000 && !newStats.badges.includes('??')) {
-            newStats.badges.push('??');
-        }
-
-        setStats(newStats);
-        localStorage.setItem('dojo-stats', JSON.stringify(newStats));
-
-        const durationSec = challengeStartedAtRef.current
-            ? Math.max(0, Math.round((Date.now() - challengeStartedAtRef.current) / 1000))
-            : 0;
-        const skillMap: Record<ChallengeType, string[]> = {
-            parsons: ['Algorithms', 'Code Reading'],
-            surgery: ['Debugging', 'Code Reading'],
-            eli5: ['Code Reading'],
-            faded: ['Code Reading', 'Data Structures'],
-            mental: ['Algorithms', 'Debugging'],
-            translation: ['Code Reading', 'Design Patterns'],
-            pattern: ['Design Patterns'],
-            tdd: ['Debugging', 'Code Reading'],
-            bigo: ['Big-O Analysis', 'Algorithms'],
-            'rubber-duck': ['Debugging', 'Code Reading'],
-            council: ['System Design', 'Architecture'],
-        };
-
-        recordChallenge({
-            challengeType: activeChallenge,
-            score,
-            durationSec,
-            skills: skillMap[activeChallenge] || [],
-        });
-        challengeStartedAtRef.current = null;
-
-        setCompletionContext({
-            challenge: activeChallenge,
-            topic: resolvedTopic,
-            language: selectedLanguage,
-            score,
-        });
-        setActiveChallenge(null);
-    }, [activeChallenge, activeTopic, recordChallenge, selectedLanguage, stats]);
-
-    const handleBack = useCallback(() => {
-        setActiveChallenge(null);
-        setCompletionContext(null);
-        challengeStartedAtRef.current = null;
-    }, []);
-
-    const handleGenerateFromCompletion = useCallback(async () => {
-        if (!completionContext) return;
-        setIsGeneratingCards(true);
-        try {
-            const content = buildDojoFlashcardPrompt({
-                challenge: completionContext.challenge,
-                topic: completionContext.topic,
-                language: completionContext.language,
-                useAI,
-                score: completionContext.score,
-                totalPoints: stats.totalPoints,
-                completedCount: stats.challengesCompleted,
-            });
-            const response = await generateFlashcardsWithGemini({
-                source: 'dojo',
-                content,
-                challengeType: completionContext.challenge,
-                topic: completionContext.topic,
-                languageHint: completionContext.language,
-                score: completionContext.score,
-                count: 3,
-            });
-            setGeneratedCards(response.cards);
-            setGenerationEngine(response.engine);
-            setGenerationReason(response.fallbackReason);
-            setGenerationModalOpen(true);
-        } finally {
-            setIsGeneratingCards(false);
-        }
-    }, [completionContext, stats.challengesCompleted, stats.totalPoints, useAI]);
-
-    const handleGenerateFromActiveChallenge = useCallback(async () => {
-        if (!activeChallenge) return;
-        setIsGeneratingCards(true);
-        try {
-            const uiContext = getVisibleDojoContext();
-            const topicForChallenge = uiContext.title || activeTopic || getDefaultTopicForChallenge(activeChallenge);
-            const contentBase = buildDojoFlashcardPrompt({
-                challenge: activeChallenge,
-                topic: topicForChallenge,
-                language: selectedLanguage,
-                useAI,
-                totalPoints: stats.totalPoints,
-                completedCount: stats.challengesCompleted,
-            });
-            const content = uiContext.description
-                ? `${contentBase}\nChallenge description: ${uiContext.description}`
-                : contentBase;
-            const response = await generateFlashcardsWithGemini({
-                source: 'dojo',
-                content,
-                challengeType: activeChallenge,
-                topic: topicForChallenge,
-                languageHint: selectedLanguage,
-                count: 3,
-            });
-            setGeneratedCards(response.cards);
-            setGenerationEngine(response.engine);
-            setGenerationReason(response.fallbackReason);
-            setGenerationModalOpen(true);
-        } finally {
-            setIsGeneratingCards(false);
-        }
-    }, [activeChallenge, activeTopic, selectedLanguage, stats.challengesCompleted, stats.totalPoints, useAI]);
-
-    const handleSaveGeneratedCards = (cards: GeneratedCardCandidate[]) => {
-        const summary = addGeneratedCards(cards, 'dojo');
-        setSaveSummary(summary);
-        if (toastTimeoutRef.current !== null) {
-            window.clearTimeout(toastTimeoutRef.current);
-        }
-        toastTimeoutRef.current = window.setTimeout(() => {
-            setSaveSummary(null);
-            toastTimeoutRef.current = null;
-        }, 3500);
-        setGenerationModalOpen(false);
-    };
-
-    if (activeChallenge) {
-        const topic = activeTopic || getDefaultTopicForChallenge(activeChallenge);
-        let challengeView: JSX.Element;
-
-        switch (activeChallenge) {
-            case 'parsons':
-                challengeView = (
-                    <ParsonsChallenge
-                        topic={topic}
-                        language={selectedLanguage}
-                        onComplete={handleChallengeComplete}
-                        onBack={handleBack}
-                        useAI={useAI}
-                    />
-                );
-                break;
-            case 'surgery':
-                challengeView = (
-                    <CodeSurgery
-                        topic={topic}
-                        language={selectedLanguage}
-                        onComplete={handleChallengeComplete}
-                        onBack={handleBack}
-                        useAI={useAI}
-                    />
-                );
-                break;
-            case 'eli5':
-                challengeView = (
-                    <ELI5Challenge
-                        topic={topic}
-                        language={selectedLanguage}
-                        onComplete={handleChallengeComplete}
-                        onBack={handleBack}
-                        useAI={useAI}
-                    />
-                );
-                break;
-            case 'faded':
-                challengeView = (
-                    <FadedExamples
-                        topic={topic}
-                        language={selectedLanguage}
-                        onComplete={handleChallengeComplete}
-                        onBack={handleBack}
-                        useAI={useAI}
-                    />
-                );
-                break;
-            case 'mental':
-                challengeView = (
-                    <MentalCompiler
-                        topic={topic}
-                        language={selectedLanguage}
-                        onComplete={handleChallengeComplete}
-                        onBack={handleBack}
-                        useAI={useAI}
-                    />
-                );
-                break;
-            case 'rubber-duck':
-                challengeView = (
-                    <RubberDuckDebugger
-                        onComplete={handleChallengeComplete}
-                        onBack={handleBack}
-                    />
-                );
-                break;
-            case 'translation':
-                challengeView = (
-                    <CodeTranslation
-                        onComplete={handleChallengeComplete}
-                        onBack={handleBack}
-                        useAI={useAI}
-                    />
-                );
-                break;
-            case 'pattern':
-                challengeView = (
-                    <PatternDetective
-                        onComplete={handleChallengeComplete}
-                        onBack={handleBack}
-                        useAI={useAI}
-                    />
-                );
-                break;
-            case 'bigo':
-                challengeView = (
-                    <BigOBattle
-                        language={selectedLanguage}
-                        onComplete={handleChallengeComplete}
-                        onBack={handleBack}
-                        useAI={useAI}
-                    />
-                );
-                break;
-            case 'tdd':
-                challengeView = (
-                    <TDDChallenge
-                        onComplete={handleChallengeComplete}
-                        onBack={handleBack}
-                        useAI={useAI}
-                    />
-                );
-                break;
-            case 'council':
-                challengeView = (
-                    <CouncilChallenge
-                        topic={activeTopic}
-                        language={selectedLanguage}
-                        onComplete={handleChallengeComplete}
-                        onBack={handleBack}
-                        useAI={useAI}
-                    />
-                );
-                break;
-            default:
-                challengeView = (
-                    <div className="min-h-screen bg-[color:var(--color-bg-primary)] flex items-center justify-center">
-                        <div className="text-center">
-                            <div className="text-6xl mb-4">??</div>
-                            <h2 className="text-xl font-bold mb-2">Coming Soon!</h2>
-                            <p className="text-[color:var(--color-text-muted)] mb-4">
-                                This challenge is under development.
-                            </p>
-                            <button
-                                onClick={handleBack}
-                                className="px-4 py-2 bg-primary-500 text-white rounded-lg hover:bg-primary-600"
-                            >
-                                Back to Dojo
-                            </button>
-                        </div>
-                    </div>
-                );
-        }
-
-        return (
-            <>
-                <GeneratedCardReviewModal
-                    open={generationModalOpen}
-                    cards={generatedCards}
-                    engine={generationEngine}
-                    fallbackReason={generationReason}
-                    loading={isGeneratingCards}
-                    title="Review Dojo Flashcards"
-                    onClose={() => setGenerationModalOpen(false)}
-                    onSave={handleSaveGeneratedCards}
-                    onRegenerate={handleGenerateFromActiveChallenge}
-                />
-                {challengeView}
-                <span
-                    ref={hintTextRef}
-                    className="fixed top-20 right-4 md:top-24 md:right-6 z-30 pointer-events-none text-primary-400 text-[11px] md:text-xs font-medium italic whitespace-nowrap"
-                >
-                    Want revision cards from this challenge?
-                </span>
-                {hintCurve && (
-                    <svg
-                        className="fixed inset-0 z-30 pointer-events-none"
-                        viewBox={`0 0 ${viewport.width} ${viewport.height}`}
-                        preserveAspectRatio="none"
-                        aria-hidden="true"
-                    >
-                        <path
-                            d={hintCurve.d}
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            strokeDasharray="4 6"
-                            vectorEffect="non-scaling-stroke"
-                            className="text-primary-400"
-                        >
-                            <animate
-                                attributeName="stroke-dashoffset"
-                                from="20"
-                                to="0"
-                                dur="1.4s"
-                                repeatCount="indefinite"
-                            />
-                        </path>
-                        <path
-                            d={hintCurve.arrowD}
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            vectorEffect="non-scaling-stroke"
-                            className="text-primary-400"
-                        />
-                    </svg>
-                )}
-                {/* Debate panel */}
-                <SocraticDebatePanel
-                    isOpen={debate.isOpen}
-                    messages={debate.messages}
-                    phase={debate.phase}
-                    debateMode={debate.debateMode}
-                    context={debateContext}
-                    isLoading={debate.isLoading}
-                    error={debate.error}
-                    onSendMessage={debate.sendMessage}
-                    onClose={debate.closeDebate}
-                    onReset={debate.resetDebate}
-                />
-                {/* Left Center: Socratic Debate Button */}
-                <div className="fixed top-1/2 left-4 md:left-8 -translate-y-1/2 z-40">
-                    <DebateTerminalButton
-                        onClick={() => {
-                            if (debate.isOpen) {
-                                debate.closeDebate();
-                            } else {
-                                refreshDebateContext();
-                                debate.openDebate('challenge');
-                            }
-                        }}
-                        isActive={debate.isOpen}
-                    />
+    function finish(outcome: Finish) {
+        if (settled.current) return;
+        settled.current = true;
+        const total = outcome.won ? points + (outcome.bonus || 0) : 0;
+        const final = { ...outcome, points: total, stage: { ...stage, puzzle: generated } };
+        setResult(final);
+        onResult(final, Math.round((Date.now() - startTime.current) / 1000));
+    }
+    const Game = boards[mode] as React.ComponentType<GameProps<Mode>>;
+    const topic =
+        'title' in puzzle
+            ? puzzle.title
+            : 'question' in puzzle
+              ? puzzle.question
+              : 'sourceLanguage' in puzzle
+                ? aiLanguage
+                : name;
+    const code =
+        'code' in puzzle
+            ? puzzle.code
+            : 'buggyCode' in puzzle
+              ? puzzle.buggyCode
+              : 'template' in puzzle
+                ? puzzle.template
+                : 'sourceCode' in puzzle
+                  ? puzzle.sourceCode
+                  : 'functionSignature' in puzzle
+                    ? puzzle.functionSignature
+                    : puzzle.solution.join('\n');
+    return (
+        <div className="dj-wrap dj-run" style={{ '--tint': tint } as CSSProperties}>
+            <header className="dj-header">
+                <button className="dj-back" onClick={leave}>
+                    ← Back to Dojo
+                </button>
+                <div className="dj-tools">
+                    {!result && !loading && (
+                        <button className="dj-link" onClick={() => setPaused(true)}>
+                            Pause
+                        </button>
+                    )}
+                    <span className="dj-xp">
+                        ✦ {run.history.reduce((s, r) => s + r.points, result?.points || 0)} XP
+                    </span>
                 </div>
-
-                {/* Bottom Right: Generate Flashcards Button */}
-                <div className="fixed bottom-6 right-6 z-40 flex flex-col items-end gap-3">
+            </header>
+            {paused && (
+                <div
+                    className="dj-pause"
+                    role="dialog"
+                    aria-label="Run paused"
+                    aria-modal="true"
+                    onKeyDown={(e) => {
+                        if (e.key === 'Escape') setPaused(false);
+                        if (e.key === 'Tab') e.preventDefault();
+                    }}
+                >
+                    <div className="dj-panel">
+                        <Sprite mode={mode} />
+                        <h2>Run paused</h2>
+                        <p>
+                            {name} · Round {run.history.length + 1} of {run.stages.length}
+                        </p>
+                        <button className="dj-btn primary" autoFocus onClick={() => setPaused(false)}>
+                            Resume
+                        </button>
+                    </div>
+                </div>
+            )}
+            <div className="dj-title">
+                <Sprite mode={mode} />
+                <div>
+                    <div className="dj-label">
+                        {run.review ? 'Retry' : run.daily ? 'Daily run' : tag} ·{' '}
+                        {generated || (ai && ['rubber-duck', 'tdd'].includes(mode)) ? 'AI mode' : 'Practice'}
+                        {mode !== 'translation' && ' · ' + languageName(lang)}
+                    </div>
+                    <h1>{name}</h1>
+                </div>
+                <div className="dj-stage">
+                    <strong>
+                        Round {run.history.length + 1} / {run.stages.length}
+                    </strong>
+                    <div>
+                        {run.stages.map((_, i) => (
+                            <i
+                                key={i}
+                                className={
+                                    run.history[i]
+                                        ? run.history[i].won
+                                            ? 'pass'
+                                            : 'fail'
+                                        : i === run.history.length
+                                          ? 'now'
+                                          : ''
+                                }
+                            />
+                        ))}
+                    </div>
+                </div>
+            </div>
+            {loading ? (
+                <div className="dj-panel dj-wait" role="status">
+                    <Sprite mode={mode} />
+                    <h2>Preparing an AI challenge…</h2>
                     <button
-                        ref={generateButtonRef}
-                        onClick={handleGenerateFromActiveChallenge}
-                        disabled={isGeneratingCards}
-                        className="px-4 py-2.5 rounded-lg bg-primary-500 text-white text-sm font-medium shadow-lg hover:bg-primary-600 disabled:opacity-60"
+                        className="dj-btn"
+                        onClick={() => {
+                            skipAI(true);
+                            wait(false);
+                        }}
                     >
-                        {isGeneratingCards ? 'Generating Cards...' : 'Generate Flashcards'}
+                        Use practice instead
                     </button>
                 </div>
-                {saveSummary && (
-                    <div className="fixed bottom-20 right-6 z-50 max-w-sm rounded-lg border border-success/40 bg-[color:var(--color-bg-elevated)] px-4 py-3 shadow-lg">
-                        <p className="text-sm font-semibold text-success mb-1">Flashcards saved</p>
-                        <p className="text-xs text-[color:var(--color-text-secondary)]">
-                            Inserted: {saveSummary.inserted} | Duplicates: {saveSummary.duplicates} | Rejected: {saveSummary.rejected}
-                        </p>
+            ) : (
+                <>
+                    <div className="dj-row dj-meta">
+                        {mode === 'translation' ? (
+                            <select
+                                aria-label="Translation pair"
+                                disabled={!!result}
+                                value={run.pair}
+                                onChange={(e) => changePair(e.target.value)}
+                            >
+                                {pairs.map((id, i) => (
+                                    <option key={id} value={id}>
+                                        {pairLabels[i]}
+                                    </option>
+                                ))}
+                            </select>
+                        ) : (
+                            <span>
+                                {result ? 'Round review' : points + ' XP available'}
+                                {streak > 0 && ' · ' + streak + ' combo'}
+                            </span>
+                        )}
+                        {!result && (
+                            <button
+                                className="dj-link"
+                                onClick={() =>
+                                    finish({
+                                        won: false,
+                                        message: 'Skipped. ' + revealAnswer(puzzle),
+                                    })
+                                }
+                            >
+                                Skip &amp; reveal →
+                            </button>
+                        )}
                     </div>
-                )}
-            </>
-        );
+                    {custom && !bypass && !generated && (
+                        <p className="dj-notice">
+                            AI unavailable or puzzle invalid. Using a verified practice round.
+                        </p>
+                    )}
+                    <main className="dj-board">
+                        <Game
+                            puzzle={puzzle}
+                            locked={!!result}
+                            ai={ai && (!custom || !!generated)}
+                            finish={finish}
+                            hint={(tip) => {
+                                if (settled.current) return;
+                                notify(tip);
+                                setTips((prev) => (prev.includes(tip) ? prev : [...prev, tip]));
+                            }}
+                            miss={(msg) => {
+                                notify(msg);
+                                setErrors((n) => n + 1);
+                            }}
+                        />
+                    </main>
+                    <div ref={target} tabIndex={-1} role="status" className="dj-response">
+                        {result ? (
+                            <section className={'dj-feedback ' + (result.won ? 'yes' : 'no')}>
+                                {result.won && (
+                                    <div className="dj-sparks" aria-hidden="true">
+                                        {Array.from({ length: 12 }, (_, i) => (
+                                            <i key={i} style={{ '--angle': i * 30 + 'deg' } as CSSProperties} />
+                                        ))}
+                                    </div>
+                                )}
+                                <div>
+                                    <h3>
+                                        {result.won ? '✓ Round clear · +' + result.points + ' XP' : 'Round review'}
+                                    </h3>
+                                    <p>{result.message}</p>
+                                </div>
+                                <button className="dj-btn primary" onClick={() => next(result)}>
+                                    {last ? 'See results' : 'Next round'} →
+                                </button>
+                            </section>
+                        ) : (
+                            notice && <div className="dj-notice">{notice}</div>
+                        )}
+                    </div>
+                    <StudyTools
+                        context={{
+                            challengeType: mode,
+                            topic,
+                            language: lang,
+                            code: mode === 'rubber-duck' ? undefined : code,
+                            score: result?.points,
+                            challengeState: result?.message || name,
+                        }}
+                    />
+                </>
+            )}
+        </div>
+    );
+}
+
+export default function DojoPage() {
+    const [language, setLanguage] = useState(
+        () => SUPPORTED_LANGUAGES.find((l) => l.id === localStorage.getItem('dojo-language'))?.id || 'python'
+    );
+    const [ai, setAI] = useState(() => localStorage.getItem('dojo-use-ai') === 'true');
+    const [stats, setStats] = useState(loadProgress);
+    const [run, setRun] = useState<Run | null>(null);
+    const { recordChallenge } = useAnalytics();
+    const serial = useRef(0);
+    const previous = useRef<Partial<Record<Mode, number>>>({});
+    useLayoutEffect(() => {
+        window.scrollTo(0, 0);
+    }, [run]);
+    function start(mode: Mode | 'daily', pair = language === 'javascript' ? pairs[1] : pairs[0]) {
+        const stages =
+            mode === 'daily'
+                ? dailyRun(language, localDay())
+                : runFor(mode, language, pair, previous.current[mode]);
+        setRun({
+            stages,
+            daily: mode === 'daily',
+            history: [],
+            pair,
+            review: false,
+            day: localDay(),
+            id: ++serial.current,
+        });
     }
-
-    if (completionContext) {
-        return (
-            <div className="min-h-screen bg-[color:var(--color-bg-primary)] flex items-center justify-center p-6">
-                <GeneratedCardReviewModal
-                    open={generationModalOpen}
-                    cards={generatedCards}
-                    engine={generationEngine}
-                    fallbackReason={generationReason}
-                    loading={isGeneratingCards}
-                    title="Review Dojo Flashcards"
-                    onClose={() => setGenerationModalOpen(false)}
-                    onSave={handleSaveGeneratedCards}
-                    onRegenerate={handleGenerateFromCompletion}
+    function save(progress: typeof stats) {
+        setStats(progress);
+        localStorage.setItem('dojo-stats', JSON.stringify(progress));
+    }
+    function record(result: Result, seconds: number) {
+        const mode = result.stage.mode;
+        previous.current[mode] = result.stage.index;
+        if (result.won) save(award(stats, mode, result.points));
+        recordChallenge({ challengeType: mode, score: result.points, durationSec: seconds, skills: [] });
+    }
+    const leave = () => setRun(null);
+    const missed = run?.history.filter((row) => !row.won).map((row) => row.stage) || [];
+    return (
+        <div className="dojo">
+            {!run ? (
+                <DojoHub
+                    start={start}
+                    language={language}
+                    ai={ai}
+                    stats={stats}
+                    onLanguage={(l) => {
+                        setLanguage(l);
+                        localStorage.setItem('dojo-language', l);
+                    }}
+                    onAI={(v) => {
+                        setAI(v);
+                        localStorage.setItem('dojo-use-ai', String(v));
+                    }}
                 />
-
-                <div className="w-full max-w-2xl rounded-2xl border border-[color:var(--color-border)] bg-[color:var(--color-bg-secondary)] p-8 text-center">
-                    <h2 className="text-2xl font-display font-bold mb-2">Challenge Complete</h2>
-                    <p className="text-[color:var(--color-text-muted)] mb-6">
-                        {completionContext.challenge} • {completionContext.topic} • Score {completionContext.score}
-                    </p>
-
-                    <div className="flex flex-wrap gap-3 justify-center">
+            ) : run.history.length < run.stages.length ? (
+                <Round
+                    key={run.id + '-' + run.history.length}
+                    run={run}
+                    language={language}
+                    ai={ai && !run.daily}
+                    leave={leave}
+                    onResult={record}
+                    changePair={(pair) => start('translation', pair)}
+                    next={(result) => {
+                        const history = [...run.history, result];
+                        if (run.daily && history.length === run.stages.length && history.every((r) => r.won))
+                            save({ ...stats, daily: run.day });
+                        setRun({ ...run, history });
+                    }}
+                />
+            ) : (
+                <div className="dj-wrap dj-summary">
+                    <div className="dj-hero">
+                        <Landscape />
+                        <div className="dj-hero-copy">
+                            <div className="dj-pixel">
+                                {run.review ? 'Retry complete' : run.daily ? 'Daily run' : 'Run complete'}
+                            </div>
+                            <h1>
+                                {run.history.length - missed.length}/{run.history.length} clear
+                            </h1>
+                            <p>
+                                +{run.history.reduce((n, row) => n + row.points, 0)} XP · {stats.currentStreak} day
+                                streak
+                            </p>
+                        </div>
+                    </div>
+                    <div className="dj-tools">
+                        {!!missed.length && (
+                            <button
+                                className="dj-btn primary"
+                                onClick={() =>
+                                    setRun({
+                                        ...run,
+                                        review: true,
+                                        history: [],
+                                        stages: missed,
+                                        id: ++serial.current,
+                                    })
+                                }
+                            >
+                                Retry missed ({missed.length})
+                            </button>
+                        )}
                         <button
-                            onClick={() => debate.openDebate('review')}
-                            disabled={debate.isLoading}
-                            className="px-5 py-2.5 rounded-lg bg-indigo-500 text-white hover:bg-indigo-600 disabled:opacity-60 flex items-center gap-2"
+                            className="dj-btn"
+                            onClick={() => start(run.daily ? 'daily' : run.stages[0].mode, run.pair)}
                         >
-                            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M22 10L12 5 2 10l10 5 10-5z" />
-                                <path d="M6 12v5c0 2 3 3 6 3s6-1 6-3v-5" />
-                            </svg>
-                            Review My Answer
+                            Play again
                         </button>
-                        <button
-                            onClick={handleGenerateFromCompletion}
-                            disabled={isGeneratingCards}
-                            className="px-5 py-2.5 rounded-lg bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-60"
-                        >
-                            {isGeneratingCards ? 'Generating...' : 'Generate Flashcards'}
-                        </button>
-                        <button
-                            onClick={() => setCompletionContext(null)}
-                            className="px-5 py-2.5 rounded-lg border border-[color:var(--color-border)] hover:bg-[color:var(--color-bg-muted)]"
-                        >
+                        <button className="dj-btn" onClick={leave}>
                             Back to Dojo
                         </button>
                     </div>
-                    {/* Debate panel for completion review */}
-                    <SocraticDebatePanel
-                        isOpen={debate.isOpen}
-                        messages={debate.messages}
-                        phase={debate.phase}
-                        debateMode={debate.debateMode}
-                        context={debateContext}
-                        isLoading={debate.isLoading}
-                        error={debate.error}
-                        onSendMessage={debate.sendMessage}
-                        onClose={debate.closeDebate}
-                        onReset={debate.resetDebate}
-                    />
-                    {!settings.autoCreateFromDojo && (
-                        <p className="mt-3 text-xs text-[color:var(--color-text-muted)]">
-                            Tip: enable auto-create in SRS settings if you want this prompt to appear automatically in more places.
-                        </p>
-                    )}
+                    {run.history.map((r, i) => (
+                        <details key={i} className="dj-panel">
+                            <summary>
+                                {r.won ? '✓' : '◇'} {games[r.stage.mode][0]} · Round {i + 1} · {r.points} XP
+                            </summary>
+                            <p>{r.message}</p>
+                        </details>
+                    ))}
                 </div>
-                {saveSummary && (
-                    <div className="fixed bottom-6 right-6 z-50 max-w-sm rounded-lg border border-success/40 bg-[color:var(--color-bg-elevated)] px-4 py-3 shadow-lg">
-                        <p className="text-sm font-semibold text-success mb-1">Flashcards saved</p>
-                        <p className="text-xs text-[color:var(--color-text-secondary)]">
-                            Inserted: {saveSummary.inserted} | Duplicates: {saveSummary.duplicates} | Rejected: {saveSummary.rejected}
-                        </p>
-                    </div>
-                )}
-            </div>
-        );
-    }
-
-    return (
-        <DojoHub
-            onSelectChallenge={handleSelectChallenge}
-            selectedLanguage={selectedLanguage}
-            onLanguageChange={handleLanguageChange}
-            useAI={useAI}
-            onAIToggle={handleAIToggle}
-        />
+            )}
+        </div>
     );
 }
-
-export default DojoPage;
-
-

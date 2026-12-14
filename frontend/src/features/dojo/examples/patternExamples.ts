@@ -4,6 +4,8 @@
 export interface PatternExample {
     code: string;
     correctAnswer: string;
+    clues: number[];
+    question: string;
     options: string[];
     explanation: string;
     type: 'pattern' | 'smell';
@@ -26,6 +28,8 @@ const designPatterns: PatternExample[] = [
         return DatabaseConnection.instance;
     }
 }`,
+        clues: [2, 4, 6, 7, 8, 10],
+        question: 'What stops callers from creating a second connection?',
         correctAnswer: 'Singleton',
         options: ['Singleton', 'Factory', 'Builder', 'Prototype'],
         explanation: 'The Singleton pattern ensures only one instance exists using a private constructor and static getInstance method.',
@@ -46,6 +50,8 @@ class AnimalFactory {
         }
     }
 }`,
+        clues: [6, 7, 8, 9, 10],
+        question: 'Where is the choice of concrete animal made?',
         correctAnswer: 'Factory',
         options: ['Factory', 'Abstract Factory', 'Builder', 'Singleton'],
         explanation: 'The Factory pattern creates objects without exposing instantiation logic, using a method that returns different types based on input.',
@@ -67,6 +73,8 @@ class Newsletter {
         this.subscribers.forEach(sub => sub.update(news));
     }
 }`,
+        clues: [6, 8, 9, 12, 13],
+        question: 'How does one update reach many readers?',
         correctAnswer: 'Observer',
         options: ['Observer', 'Mediator', 'Command', 'Chain of Responsibility'],
         explanation: 'The Observer pattern defines a one-to-many dependency where the subject notifies all observers of state changes.',
@@ -88,6 +96,8 @@ class ShoppingCart {
         this.paymentMethod = method;
     }
 }`,
+        clues: [6, 9, 12, 13],
+        question: 'Which behavior can change after checkout is built?',
         correctAnswer: 'Strategy',
         options: ['Strategy', 'State', 'Command', 'Template Method'],
         explanation: 'The Strategy pattern defines a family of algorithms, encapsulates each one, and makes them interchangeable at runtime.',
@@ -113,6 +123,8 @@ class SugarDecorator {
         return this.coffee.cost() + 1;
     }
 }`,
+        clues: [6, 9, 14, 17],
+        question: 'How does a topping add cost without editing the original drink?',
         correctAnswer: 'Decorator',
         options: ['Decorator', 'Adapter', 'Proxy', 'Facade'],
         explanation: 'The Decorator pattern attaches additional responsibilities to objects dynamically by wrapping them.',
@@ -134,6 +146,8 @@ class VlcAdapter implements MediaPlayer {
         this.vlc.playVlc(filename);
     }
 }`,
+        clues: [10, 12, 13],
+        question: 'Find the bridge between two playback APIs.',
         correctAnswer: 'Adapter',
         options: ['Adapter', 'Bridge', 'Decorator', 'Facade'],
         explanation: 'The Adapter pattern converts the interface of a class into another interface clients expect, enabling incompatible classes to work together.',
@@ -158,6 +172,8 @@ class TextEditor {
         cmd?.undo();
     }
 }`,
+        clues: [2, 3, 7, 10, 11, 15, 16],
+        question: 'What gets saved so an action can be reversed?',
         correctAnswer: 'Command',
         options: ['Command', 'Memento', 'Observer', 'Strategy'],
         explanation: 'The Command pattern encapsulates requests as objects, allowing parameterization and queuing of requests, including undo operations.',
@@ -178,6 +194,8 @@ const house = new HouseBuilder()
     .addRoof()
     .addGarage()
     .build();`,
+        clues: [4, 5, 6, 8, 12, 13, 14],
+        question: 'What lets the caller assemble the house one piece at a time?',
         correctAnswer: 'Builder',
         options: ['Builder', 'Factory', 'Prototype', 'Abstract Factory'],
         explanation: 'The Builder pattern separates construction of complex objects, allowing the same construction process to create different representations.',
@@ -201,6 +219,8 @@ const house = new HouseBuilder()
         this.soundSystem.off();
     }
 }`,
+        clues: [6, 7, 8, 9, 12, 13, 14, 15],
+        question: 'How many subsystems does one call coordinate?',
         correctAnswer: 'Facade',
         options: ['Facade', 'Proxy', 'Adapter', 'Mediator'],
         explanation: 'The Facade pattern provides a simplified interface to a complex subsystem, hiding its complexity from clients.',
@@ -221,6 +241,8 @@ class Shape implements Cloneable {
 
 const circle = new Shape(10, 20);
 const copy = circle.clone();`,
+        clues: [2, 8, 9, 14],
+        question: 'Where does a fresh shape get its initial values?',
         correctAnswer: 'Prototype',
         options: ['Prototype', 'Factory', 'Builder', 'Singleton'],
         explanation: 'The Prototype pattern creates new objects by copying an existing object (prototype), avoiding the cost of creating objects from scratch.',
@@ -247,6 +269,8 @@ class ImageProxy {
         this.realImage.display();
     }
 }`,
+        clues: [10, 15, 16, 18],
+        question: 'When is the expensive image actually loaded?',
         correctAnswer: 'Proxy',
         options: ['Proxy', 'Decorator', 'Facade', 'Adapter'],
         explanation: 'The Proxy pattern provides a surrogate for another object to control access, often for lazy loading, access control, or caching.',
@@ -267,6 +291,8 @@ class ImageProxy {
         console.log('Saving:', data);
     }
 }`,
+        clues: [2, 3, 4, 5, 8, 9],
+        question: 'Which steps may change while their order stays fixed?',
         correctAnswer: 'Template Method',
         options: ['Template Method', 'Strategy', 'Factory', 'Builder'],
         explanation: 'The Template Method defines the skeleton of an algorithm, deferring some steps to subclasses without changing the overall structure.',
@@ -286,6 +312,8 @@ class User {
         this.room.showMessage(this, message);
     }
 }`,
+        clues: [2, 8, 11],
+        question: 'Who handles communication between users?',
         correctAnswer: 'Mediator',
         options: ['Mediator', 'Observer', 'Command', 'Chain of Responsibility'],
         explanation: 'The Mediator pattern defines an object that encapsulates how a set of objects interact, promoting loose coupling.',
@@ -305,6 +333,8 @@ class User {
         return this.collection[this.index++];
     }
 }`,
+        clues: [2, 6, 7, 10, 11],
+        question: 'How does the caller move forward without touching the collection?',
         correctAnswer: 'Iterator',
         options: ['Iterator', 'Visitor', 'Composite', 'Observer'],
         explanation: 'The Iterator pattern provides a way to access elements of a collection sequentially without exposing its underlying representation.',
@@ -325,6 +355,8 @@ class User {
         this.events.get(event)?.forEach(cb => cb(data));
     }
 }`,
+        clues: [2, 4, 8, 11, 12],
+        question: 'How are listeners connected to a particular event?',
         correctAnswer: 'Observer',
         options: ['Observer', 'Mediator', 'Command', 'State'],
         explanation: 'This is an event-driven implementation of the Observer pattern, where callbacks are registered for specific events.',
@@ -354,6 +386,8 @@ const codeSmells: PatternExample[] = [
     importFromCSV() { /* import */ }
     // ... 50 more methods
 }`,
+        clues: [7, 8, 9, 10, 11, 12, 13, 14, 15],
+        question: 'Which responsibilities seem unrelated to managing users?',
         correctAnswer: 'God Object',
         options: ['God Object', 'Long Method', 'Feature Envy', 'Data Clumps'],
         explanation: 'A God Object is a class that knows too much or does too much. This class handles users, emails, validation, reports, and more.',
@@ -382,6 +416,8 @@ const codeSmells: PatternExample[] = [
     // Send confirmation
     // ... 30 more lines
 }`,
+        clues: [2, 5, 7, 11, 14, 15, 17, 18, 20, 21],
+        question: 'Count the different jobs in this single routine.',
         correctAnswer: 'Long Method',
         options: ['Long Method', 'God Object', 'Spaghetti Code', 'Feature Envy'],
         explanation: 'Long Method is when a function does too much. This should be broken into smaller, focused functions.',
@@ -400,6 +436,8 @@ function applyDiscount(order) {
     // Uses item's methods exclusively
     return calculateDiscount(itemPrice, itemDiscount);
 }`,
+        clues: [7, 8, 9],
+        question: 'Whose data does the calculation really need?',
         correctAnswer: 'Feature Envy',
         options: ['Feature Envy', 'Data Clumps', 'Long Method', 'Inappropriate Intimacy'],
         explanation: 'Feature Envy is when a method uses more features of another class than its own. The method should be moved to the Item class.',
@@ -417,6 +455,8 @@ function updateAddress(userId, street, city, state, zip, country) {
 function validateAddress(street, city, state, zip, country) {
     // ...
 }`,
+        clues: [1, 5, 9],
+        question: 'Which parameters keep traveling together?',
         correctAnswer: 'Data Clumps',
         options: ['Data Clumps', 'Long Parameter List', 'Primitive Obsession', 'Feature Envy'],
         explanation: 'Data Clumps occur when the same group of variables appear together in multiple places. These should be encapsulated in an Address class.',
@@ -440,6 +480,8 @@ function validateAddress(street, city, state, zip, country) {
         // ... more conditions
     }
 }`,
+        clues: [2, 3, 5, 8, 9, 11, 14],
+        question: 'Where would you need to edit for a new shipping type?',
         correctAnswer: 'Switch Statements',
         options: ['Switch Statements', 'Long Method', 'Primitive Obsession', 'Speculative Generality'],
         explanation: 'Scattered switch/if-else statements based on type should often be replaced with polymorphism using the Strategy pattern.',
@@ -451,6 +493,8 @@ const userId = '12345'; // instead of User object
 const money = 100.50; // instead of Money object
 const phone = '123-456-7890'; // instead of PhoneNumber object
 const email = 'test@example.com'; // instead of Email object`,
+        clues: [1, 2, 3, 4, 5],
+        question: 'What prevents a phone number from being passed as a user ID?',
         correctAnswer: 'Primitive Obsession',
         options: ['Primitive Obsession', 'Data Clumps', 'Magic Numbers', 'String Typing'],
         explanation: 'Primitive Obsession is using primitives instead of small objects for concepts like money, phone numbers, or emails.',
@@ -466,6 +510,8 @@ const email = 'test@example.com'; // instead of Email object`,
     }
     return basePrice * 1.05;      // What is 1.05?
 }`,
+        clues: [2, 3, 4, 5, 6],
+        question: 'Which values have no name to explain their meaning?',
         correctAnswer: 'Magic Numbers',
         options: ['Magic Numbers', 'Primitive Obsession', 'Comments', 'Hard Coding'],
         explanation: 'Magic Numbers are unexplained numeric literals. Use named constants like BULK_DISCOUNT = 0.85.',
@@ -485,6 +531,8 @@ class SpecificProcessor extends AbstractProcessor {
 }
 
 // Only SpecificProcessor is ever used`,
+        clues: [1, 2, 5, 6, 9, 13],
+        question: 'How many of these abstractions are in use today?',
         correctAnswer: 'Speculative Generality',
         options: ['Speculative Generality', 'Dead Code', 'Lazy Class', 'Refused Bequest'],
         explanation: 'Speculative Generality is creating abstractions "just in case" they might be needed. YAGNI - You Ain\'t Gonna Need It.',
@@ -509,6 +557,8 @@ function unusedHelper() {
     // This function is never called
     return 'unused';
 }`,
+        clues: [2, 3, 4, 5, 10, 15, 16, 17],
+        question: 'Which paths can never run?',
         correctAnswer: 'Dead Code',
         options: ['Dead Code', 'Comments', 'Speculative Generality', 'Lazy Class'],
         explanation: 'Dead Code includes commented-out code, unreachable code, and unused functions. It should be deleted, not commented.',
@@ -530,6 +580,8 @@ function unusedHelper() {
         // ... 10 more fields
     ) {}
 }`,
+        clues: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+        question: 'Which fields could form smaller records?',
         correctAnswer: 'Large Class',
         options: ['Large Class', 'God Object', 'Data Clumps', 'Feature Envy'],
         explanation: 'A Large Class has too many fields and responsibilities. Extract related fields into smaller classes like OrderStatus, OrderTimestamps.',
@@ -547,6 +599,8 @@ class Dog extends Animal {
     swim() { throw new Error('Dogs can swim sometimes'); }
     fly() { throw new Error('Dogs cannot fly'); }
 }`,
+        clues: [2, 3, 9, 10],
+        question: 'Which inherited behaviors does the subtype reject?',
         correctAnswer: 'Refused Bequest',
         options: ['Refused Bequest', 'Lazy Class', 'Speculative Generality', 'Inappropriate Intimacy'],
         explanation: 'Refused Bequest is when a subclass inherits methods/properties it doesn\'t want. Use composition or smaller interfaces.',
@@ -566,6 +620,8 @@ class Dog extends Animal {
         return this.payment.method.card.number.masked;
     }
 }`,
+        clues: [3, 7, 11],
+        question: 'How many objects must one call reach through?',
         correctAnswer: 'Message Chains',
         options: ['Message Chains', 'Feature Envy', 'Inappropriate Intimacy', 'Middle Man'],
         explanation: 'Message Chains (a.b.c.d.e) violate the Law of Demeter. Use wrapper methods to hide the chain.',
@@ -581,6 +637,8 @@ class Dog extends Animal {
     findCustomers(q) { return this.repository.find(q); }
     // Every method just delegates to repository
 }`,
+        clues: [4, 5, 6, 7],
+        question: 'Which methods merely forward a call?',
         correctAnswer: 'Middle Man',
         options: ['Middle Man', 'Lazy Class', 'Feature Envy', 'Message Chains'],
         explanation: 'A Middle Man is a class that delegates most of its work to another class. Consider removing it or merging.',
@@ -600,6 +658,8 @@ class Dog extends Animal {
     setAge(a: number) { this.age = a; }
     // ... etc
 }`,
+        clues: [2, 3, 4, 5, 8, 9, 10, 11],
+        question: 'Can this model do anything other than store values?',
         correctAnswer: 'Data Class',
         options: ['Data Class', 'Lazy Class', 'Primitive Obsession', 'Feature Envy'],
         explanation: 'A Data Class only has fields and getters/setters with no real behavior. Move behavior that operates on this data into the class.',
@@ -627,8 +687,10 @@ class Dog extends Animal {
     }
     return result;
 }`,
+        clues: [7, 8, 9, 11, 12, 13, 15, 16, 17],
+        question: 'Compare the three branches line by line.',
         correctAnswer: 'Duplicate Code',
-        options: ['Duplicate Code', 'Long Method', 'Switch Statements', 'Copy Paste Programming'],
+        options: ['Duplicate Code', 'Long Method', 'Switch Statements', 'Data Class'],
         explanation: 'Duplicate Code is the same code structure repeated in multiple places. Extract to a common function with parameters.',
         type: 'smell'
     }

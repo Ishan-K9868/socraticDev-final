@@ -1,8 +1,11 @@
+import { programs } from './fundamentals';
 // ELI5 Challenge Hardcoded Examples
-// 15 examples per language × 7 languages = 105 examples
 
 export interface ELI5Example {
     title: string;
+    question: string;
+    answer: string;
+    misconception: string;
     description: string;
     code: string;
     keyPoints: string[];
@@ -15,6 +18,9 @@ export interface ELI5Example {
 // ============================================================================
 const pythonELI5: ELI5Example[] = [
     {
+        question: "Which fruit do I hear last?",
+        answer: "Cherry",
+        misconception: "Banana",
         title: "For Loop",
         description: "Explain how a for loop iterates through items",
         code: `fruits = ["apple", "banana", "cherry"]
@@ -29,6 +35,9 @@ for fruit in fruits:
         language: "python"
     },
     {
+        question: "I just turned 18. Can I vote in this story?",
+        answer: "Yes, 18 counts",
+        misconception: "No, wait until 19",
         title: "If-Else Statement",
         description: "Explain conditional branching",
         code: `age = 18
@@ -45,6 +54,9 @@ else:
         language: "python"
     },
     {
+        question: "Who gets a hello?",
+        answer: "Alice",
+        misconception: "Everyone",
         title: "Function Definition",
         description: "Explain what a function does",
         code: `def greet(name):
@@ -62,6 +74,9 @@ print(result)`,
         language: "python"
     },
     {
+        question: "What happens to the milk and eggs?",
+        answer: "They stay before the bread",
+        misconception: "Bread replaces them",
         title: "List Append",
         description: "Explain adding items to a list",
         code: `shopping = ["milk", "eggs"]
@@ -76,6 +91,9 @@ print(shopping)`,
         language: "python"
     },
     {
+        question: "Which part of the card is read out?",
+        answer: "The name",
+        misconception: "The age",
         title: "Dictionary",
         description: "Explain key-value storage",
         code: `person = {
@@ -92,6 +110,9 @@ print(person["name"])`,
         language: "python"
     },
     {
+        question: "What is the last number I hear?",
+        answer: "4",
+        misconception: "5",
         title: "While Loop",
         description: "Explain loop with condition",
         code: `count = 0
@@ -107,6 +128,9 @@ while count < 5:
         language: "python"
     },
     {
+        question: "Which two numbers do we keep?",
+        answer: "2 and 3",
+        misconception: "3 and 4",
         title: "List Slicing",
         description: "Explain getting part of a list",
         code: `numbers = [0, 1, 2, 3, 4, 5]
@@ -121,6 +145,9 @@ print(middle)`,
         language: "python"
     },
     {
+        question: "What if Bob turns 31 and we change his age?",
+        answer: "His new age appears",
+        misconception: "His name changes",
         title: "String Formatting",
         description: "Explain f-strings",
         code: `name = "Bob"
@@ -136,6 +163,9 @@ print(message)`,
         language: "python"
     },
     {
+        question: "What happens to “hello”?",
+        answer: "We see a warning",
+        misconception: "It becomes zero",
         title: "Try-Except",
         description: "Explain error handling",
         code: `try:
@@ -151,6 +181,9 @@ except ValueError:
         language: "python"
     },
     {
+        question: "What happens to the last number?",
+        answer: "It becomes 10",
+        misconception: "It becomes 7",
         title: "List Comprehension",
         description: "Explain compact list creation",
         code: `numbers = [1, 2, 3, 4, 5]
@@ -165,6 +198,9 @@ print(doubled)`,
         language: "python"
     },
     {
+        question: "Whose name comes before “says woof”?",
+        answer: "Buddy",
+        misconception: "Dog",
         title: "Class Definition",
         description: "Explain classes and objects",
         code: `class Dog:
@@ -185,6 +221,9 @@ my_dog.bark()`,
         language: "python"
     },
     {
+        question: "Could I get a 10?",
+        answer: "Yes",
+        misconception: "No",
         title: "Import Statement",
         description: "Explain importing modules",
         code: `import random
@@ -199,6 +238,9 @@ print(number)`,
         language: "python"
     },
     {
+        question: "What do 3 and 4 make here?",
+        answer: "7",
+        misconception: "34",
         title: "Lambda Function",
         description: "Explain anonymous functions",
         code: `add = lambda x, y: x + y
@@ -213,6 +255,9 @@ print(result)`,
         language: "python"
     },
     {
+        question: "What happens to the story?",
+        answer: "We read the whole thing",
+        misconception: "We erase the ending",
         title: "File Reading",
         description: "Explain reading files",
         code: `with open("story.txt", "r") as file:
@@ -227,6 +272,9 @@ print(result)`,
         language: "python"
     },
     {
+        question: "After one, what do I hear?",
+        answer: "Blast off!",
+        misconception: "Zero",
         title: "Recursion",
         description: "Explain a function calling itself",
         code: `def countdown(n):
@@ -247,16 +295,13 @@ countdown(5)`,
     }
 ];
 
-// Export all ELI5 examples
-export const ELI5_EXAMPLES: Record<string, ELI5Example[]> = {
-    python: pythonELI5,
-    javascript: pythonELI5.map(e => ({ ...e, language: 'javascript' })),
-    typescript: pythonELI5.map(e => ({ ...e, language: 'typescript' })),
-    java: pythonELI5.map(e => ({ ...e, language: 'java' })),
-    cpp: pythonELI5.map(e => ({ ...e, language: 'cpp' })),
-    go: pythonELI5.map(e => ({ ...e, language: 'go' })),
-    rust: pythonELI5.map(e => ({ ...e, language: 'rust' }))
-};
+export const ELI5_EXAMPLES: Record<string, ELI5Example[]> = { python: pythonELI5 };
+for (const [language, snippets] of Object.entries(programs)) {
+    ELI5_EXAMPLES[language] = snippets.map((code, i) => ({
+        ...pythonELI5[[0, 1, 2, 5][i]], language, code,
+        title: ['Fruit Parade', 'Election Day', 'Greeting Card', 'Counting Game'][i],
+    }));
+}
 
 export function getRandomELI5Example(language: string): ELI5Example {
     const examples = ELI5_EXAMPLES[language] || ELI5_EXAMPLES.python;
