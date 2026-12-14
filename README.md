@@ -1,132 +1,129 @@
-﻿# SocraticDev
+# SocraticDev
 
-## Documentation Plan
-- First 3 files/folders to inspect: `frontend/package.json`, `backend/src/main.py`, `backend/src/api/`.
-- First diagram to generate: **Layered System Architecture**.
-- Estimated pass order: `1) package/env + startup scripts, 2) backend routes/contracts/services, 3) frontend pages/features/state, 4) analytics/ML/visualizer pipeline + validation`.
+Explore a codebase, step through a program, or learn system design by putting a system under load. Start at the **Learning Hub** for practice or open the **Workspace** to import your own code.
 
-## Table of Contents
-- [Project Overview](#project-overview)
-- [Quick Start](#quick-start)
-- [Tech Stack](#tech-stack)
-- [Architecture](#architecture)
-- [Directory Structure](#directory-structure)
-- [Component Index](#component-index)
-- [API Contracts](#api-contracts)
-- [Data Flow & State Management](#data-flow--state-management)
-- [AI/ML Section](#aiml-section)
-- [Styling & Theming](#styling--theming)
-- [Testing](#testing)
-- [Build & Deployment](#build--deployment)
-- [Troubleshooting](#troubleshooting)
-- [Contributing](#contributing)
-- [Validation & Manifest](#validation--manifest)
-- [VALIDATION CHECKLIST](#validation-checklist)
-- [Appendix](#appendix)
+[Quick start](#quick-start) · [Features](#features) · [Development](#development) · [Troubleshooting](#troubleshooting) · [Testing](#testing) · [Architecture](#architecture) · [API contracts](#api-contracts)
 
-## Project Overview
-SocraticDev is a full-stack learning workspace for developers that combines:
-- Socratic and build-oriented AI chat.
-- [Codebase Explorer](backend/EXPLORER.md) for repository uploads, dependency maps, impact analysis and Arena source navigation.
-- Interactive Dojo challenge modes.
-- [The Architect](frontend/src/features/architect/PLAN.md), a browser-based system design course with 12 guided suites, 36 missions, traffic replay and a free lab at `/architect`.
-- [Code Visualizer](frontend/src/features/visualizer/README.md) with local call graphs in ten languages and playback for Python, JavaScript, TypeScript, Java and C++.
-- Spaced repetition flashcards (SM-2), analytics, and gamification.
+## Quick start
 
-Primary target users:
-- Learners practicing DSA/systematic coding.
-- Builders reviewing project code with AI support.
-- Demo/prototype evaluators (hackathon judges, technical reviewers).
+### Windows
 
-Core goals:
-- Improve understanding, not only code generation.
-- Keep project-level context available in chat and graph flows.
-- Provide a closed loop: ask -> practice -> visualize -> review -> track.
+Install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) with Linux containers and Docker Compose 2.20 or newer. Use Windows PowerShell 5.1 or later. The default setup builds the tools inside containers, so you can skip host installations of Python, Node.js, Java and GCC.
 
-## Quick Start
+Double-click **start.bat** or run the following from the repository root in PowerShell.
 
-### Codebase Explorer with local AI search
-
-From the repository root, run Docker Compose v2 with Linux containers.
-
-```sh
-docker compose up -d --build
-```
-
-Open [SocraticDev](http://localhost:5173/app). Choose **Project**, import a folder, ZIP or public GitHub URL, then open **Graph → Search code**. Ask “Where are uploads validated?” or enter an identifier. Select a file and choose **Find similar files** to explore related implementations.
-
-The first start downloads [EmbeddingGemma](https://ollama.com/library/embeddinggemma) into a persistent Docker volume. If the Ollama registry is unavailable, the installer checks the SHA-256 digest of a pinned [Docker Hub Q8_0 model](https://hub.docker.com/r/ai/embeddinggemma) before importing it. Review the [Gemma terms](https://ai.google.dev/gemma/terms). No API key or GPU is required for search. Indexing runs on the machine hosting Docker. Imports, dependency maps and keyword search stay usable during download or model outages. See [search, storage and troubleshooting](backend/EXPLORER.md).
-
-The `compiler` service provides OpenJDK 21 and GCC C++20 for the visualizer. It starts with the root Compose stack. For a local API outside Compose, see the [compiler setup](frontend/src/features/visualizer/README.md#java-and-c-execution).
-
-Set `SOCRATIC_PORT` to choose a different localhost port. Stop with `docker compose down` to preserve your volumes. Use this stack on a trusted personal machine. Its only published port is the loopback web UI. It does not include production authentication or a public sandbox. The graph in **Arena** works with saved drafts. Running untrusted submissions and using generative chat require the [separate Arena setup](backend/ARENA.md). The stack does not mount the host Docker socket.
-
-### Development without the root Compose stack
-
-### Prerequisites
-- Python `3.11+`
-- Node.js `20+`
-- Docker + Docker Compose
-
-### Development startup (Windows)
 ```powershell
 .\start.bat
 ```
 
-### Manual startup
+Allow time for the first image downloads and build. The launcher checks the web page and the API through the same port your browser uses, then opens [Learn](http://localhost:5173/learn). Leave Docker Desktop running. Closing the terminal or browser leaves the services running.
+
+| Command | What it does |
+| --- | --- |
+| `.\start.bat` | Build and start the full local stack. Run again after pulling changes. |
+| `.\start.bat lite` | Start just the built web UI for browser exercises. No compiler, databases or model required. |
+| `.\start.bat dev` | Start the full stack with Vite hot reload for edits in `frontend/src`. |
+| `.\start.bat -NoBrowser` | Run without opening a browser. The switch also works after `lite` or `dev`. |
+| `.\start.bat status` | Show running and exited services, including the model installer. |
+| `.\start.bat logs` | Show the last 60 log lines per service. |
+| `.\stop.bat` | Stop the local Compose project, keeping containers and volumes for the next run. |
+
+The scripts use the root [compose.yaml](compose.yaml) project `socraticdev-local`. Stop it before switching modes or checkouts. Lite does not stop services you already started. The scripts never reset volumes, rewrite your environment files or kill processes by port. The Windows launcher does not manage a separately started Python, Celery or Vite process.
+
+**Upgrading from the older launchers?** Close the old Vite, API and Celery terminals. If you used the old backend-only Compose stack, run `docker compose -f backend/docker-compose.yml stop` from the repository root. The root stack uses its own volumes. Old projects are not automatically migrated. Keep the old volumes if you need their data.
+
+### macOS, Linux or manual Docker startup
+
+Run these commands from the repository root. Windows users can use the same commands as an alternative to the batch files.
+
+```sh
+docker compose up -d --build --wait --wait-timeout 240 web
+docker compose up -d model-init
+docker compose ps --all
+# Open http://localhost:5173/learn
+# When finished
+docker compose stop
+```
+
+Use `docker compose up -d --build --no-deps web` for the UI alone. For Vite, add `-f compose.yaml -f compose.dev.yaml` immediately after `docker compose` in the first command. Vite proxies requests to the API. Rebuild after changing dependencies, files outside the mounted source folder or backend code.
+
+## Features
+
+| Where to start | Try this | Local requirements |
+| --- | --- | --- |
+| [The Architect](http://localhost:5173/architect) | Start with **Hello, internet**, wire a request path, then trace a peak second. [12 guides, 36 missions and a free lab](frontend/src/features/architect/PLAN.md) | Lite. All traffic and costs are simulated. |
+| [Dojo](http://localhost:5173/dojo) | Practice ten games including Code Surgery, Big O Battle, Mental Compiler and Test-Driven | Lite for browser practice. Some features load assets on demand. |
+| [Code Visualizer](http://localhost:5173/visualizer) | Explore [ten languages](frontend/src/features/visualizer/README.md), run a snippet and inspect its execution | Lite for call graphs and JavaScript/TypeScript playback. Full for Python, Java and C++. |
+| [Workspace](http://localhost:5173/app) | Import a folder, ZIP or public GitHub URL. Open **Graph → Search code**. [Explorer guide](backend/EXPLORER.md) | Full. Semantic search uses Ollama and EmbeddingGemma. |
+| [Interview Arena](http://localhost:5173/arena) | Practice repository repairs in Python and TypeScript | Full for attempts. [Grading and AI chat](backend/ARENA.md) require separate setup. |
+| [Flashcards](http://localhost:5173/srs) and [Analytics](http://localhost:5173/analytics) | Review cards and track learning progress | Browser storage. AI generation needs a provider. |
+
+The full stack runs FastAPI, Neo4j, Redis, PostgreSQL and Chroma alongside the web UI. Local uploads use the API's background processing. Java and C++ run in a dedicated Linux compiler container with OpenJDK 21, GCC C++20 and debuggers. Python tracing uses Linux and libseccomp in the API. The compiler shares a Unix socket with the API and has no network interface for external traffic.
+
+**Local search.** The one-time installer downloads [EmbeddingGemma](https://ollama.com/library/embeddinggemma) to a persistent volume. If the Ollama registry fails, it checks the SHA-256 digest of a pinned [Docker Hub model](https://hub.docker.com/r/ai/embeddinggemma) before import. Review the [Gemma terms](https://ai.google.dev/gemma/terms). No GPU or API key is needed for local search. Imports, dependency maps and keyword search work while the model downloads.
+
+**Privacy and storage.** Use trusted programs on a personal machine. Keep the stack on loopback. It runs submitted code and lacks public deployment authentication. Docker volumes hold local infrastructure data. Architect progress, drafts and other browser data are tied to the browser profile and origin. Changing from `localhost` to `127.0.0.1` or switching ports gives you a different browser storage area.
+
+## Development
+
+For ordinary UI changes, use `start.bat dev`. The following alternative runs the API and frontend directly on the host with the separate backend infrastructure. It requires Python 3.11, Node.js 22 and Docker. Stop the root stack first.
+
 ```powershell
-# 1) Infra
+# Terminal 1, from the repository root
 cd backend
 docker compose up -d
-
-# 2) Backend API
 python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python -m uvicorn src.main:app --host 0.0.0.0 --port 8002 --reload
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn src.main:app --host 127.0.0.1 --port 8002 --reload
 ```
 
 ```powershell
-# 3) Celery worker (new terminal)
+# Terminal 2, for Celery-based uploads
 cd backend
-.venv\Scripts\activate
-python -m celery -A src.celery_app worker --loglevel=info --pool=solo
+.\.venv\Scripts\python.exe -m celery -A src.celery_app worker --loglevel=info --pool=solo
 ```
 
 ```powershell
-# 4) Frontend
+# Terminal 3
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-### Test commands
-```powershell
-# Backend tests
-cd backend
-pytest
+For host development, see `backend/.env.example` and `frontend/.env.example`. Leave `VITE_API_BASE_URL` unset for Vite's same-origin proxy to port 8002. Set `GRAPH_API_TARGET` in the terminal before starting Vite to change its proxy destination. Never put private keys in `VITE_*` variables. They are visible in the browser. The Docker builds exclude frontend environment files, including in dev mode. If you previously used browser chat or card generation from a local Vite setup, those provider settings will not carry over automatically. Keep sensitive provider credentials behind a server-side proxy.
 
-# Frontend lint/build
-cd frontend
-npm run lint
-npm run build
+Native Windows Python cannot provide Linux tracing or access the compiler socket. Use the full Docker stack on Windows. For Linux host development see [compiler setup](frontend/src/features/visualizer/README.md#java-and-c-execution).
+
+## Troubleshooting
+
+- **Port 5173 busy** — Set `$env:SOCRATIC_PORT = '5180'` in PowerShell and run `.\start.bat` again. Use the URLs printed by the launcher. A root `.env` file can also set `SOCRATIC_PORT=5180`.
+- **Startup failed** — Run `.\start.bat status` and `.\start.bat logs`. Check Docker Desktop's Linux engine, disk space and memory. Rerun startup after addressing the reported error. Avoid deleting volumes.
+- **API or playback unavailable** — In full mode check [API health](http://localhost:5173/api/health) and `docker compose logs --tail 60 api compiler`. A healthy API alone does not prove a program compiles. Run the Frequency map example in the Visualizer to test Java or C++.
+- **Model setup** — `model-init` exiting with code 0 is expected. For a failure, check `docker compose logs model-init ollama` and retry with `docker compose up -d model-init`.
+- **Private certificate authority** — Set `$env:SOCRATIC_CA_BUNDLE` to the absolute path of a trusted public PEM certificate bundle before running the launcher. It uses [compose.ca.yaml](compose.ca.yaml). Never supply a private key.
+- **Cloud vs local** — These launchers control local Docker only. They never create or stop an Oracle VM, trigger GitHub Actions or change a Vercel deployment.
+
+## Testing
+
+Run from the repository root with frontend dependencies and the backend test environment installed. Use Node 24 for the TypeScript model tests. Browser tests use Python Playwright and Chromium. Run those with the app already listening on port 5173.
+
+```sh
+node --experimental-strip-types --test --test-isolation=none frontend/e2e/architect.test.mjs
+node --test --test-isolation=none deploy/oci-watch/*.test.mjs deploy/oci-timer/*.test.mjs
+npm --prefix frontend run build
+python frontend/e2e/architect.py
+python frontend/e2e/dojo.py
 ```
 
-### Required environment variables
-Backend (`backend/.env` from `backend/.env.example`):
-- `API_PORT` (default `8002`)
-- `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`
-- `CHROMA_HOST`, `CHROMA_PORT`
-- `REDIS_HOST`, `REDIS_PORT`
-- `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`
-- `AI_PROVIDER_API_KEY`, `AI_EMBEDDING_MODEL`
-- `VISUALIZER_EXECUTION_ENABLED`
-- `VISUALIZER_EXECUTION_ALLOW_IN_PRODUCTION`
+For the launcher checks run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File deploy/test-local.ps1`. These tests simulate Docker operations and leave your services alone. See [Visualizer verification](frontend/src/features/visualizer/README.md#verification) for language-specific tests. For backend tests run `python -m pytest` inside `backend` with its virtual environment active.
 
-Frontend (`frontend/.env.local` from `frontend/.env.example`):
-- `VITE_AI_PROVIDER_API_KEY`
-- `VITE_AI_MODEL`
-- `VITE_API_BASE_URL` (optional; defaults to `http://localhost:8002`)
+## Build & Deployment
+
+The frontend build produces `frontend/dist`. Static hosting can serve browser features. Server features need the API, plus the compiler service for Java and C++. Configure a same-origin `/api/` proxy and route direct page visits to `index.html`. Protect execution endpoints before exposing them to other users.
+
+- [Frontend container](frontend/Dockerfile) and [Nginx routing](frontend/nginx.conf)
+- [Backend deployment](backend/DEPLOYMENT.md) and [AWS guide](aws_deployment_guide.md)
+- [Optional Oracle capacity alerts](deploy/oci-watch/README.md), [one-time VM provisioning](deploy/oci-watch/BOOTSTRAP.md) and [backup timer](deploy/oci-timer/README.md). These are separate from app deployment.
 
 ## Tech Stack
 ### Frontend
@@ -139,7 +136,7 @@ Frontend (`frontend/.env.local` from `frontend/.env.example`):
 - Zustand `^4.5.0` (lockfile resolved `4.5.7`)
 - Monaco Editor, React Flow, DnD Kit
 - Axios for API transport
-- AWS Bedrock runtime client path for direct frontend chat/card generation
+- Gemini or AWS Bedrock for optional browser chat and flashcard generation
 
 ### Backend
 - FastAPI `0.104.1`
@@ -152,17 +149,11 @@ Frontend (`frontend/.env.local` from `frontend/.env.example`):
 - Tree-sitter parsers (Python/JS/TS/Java)
 - Ollama EmbeddingGemma with 768-dimensional vectors and SQLite FTS5
 
-### Infra & deployment clues
-- Docker / Docker Compose (`backend/docker-compose.yml`, `backend/docker-compose.prod.yml`)
+### Infrastructure
+- Local [Compose stack](compose.yaml) with [Vite override](compose.dev.yaml)
+- Other Docker configurations (`backend/docker-compose.yml`, `backend/docker-compose.prod.yml`)
 - Vercel config (`frontend/vercel.json`)
 - Netlify config (`frontend/netlify.toml`)
-
-### Version verification notes
-Double-verified from:
-- `frontend/package.json` + `frontend/package-lock.json`
-- `backend/requirements.txt` + runtime settings/compose files
-
-Items with range-vs-lock mismatch are flagged in [VALIDATION CHECKLIST](#validation-checklist).
 
 ## Architecture
 
@@ -172,7 +163,9 @@ flowchart TB
     subgraph FE[Frontend Layer]
       UI[React UI Pages/Features]
       STORE[Zustand Store]
-      CHAT[Amazon Bedrock Nova Client in Browser]
+      LAB[Architect and Dojo]
+      UI --> LAB
+      CHAT[Browser AI client]
       API_CLIENT[Axios GraphRAG API Client]
     end
 
@@ -209,10 +202,11 @@ flowchart TB
     ROUTERS --> UPLOAD
     ROUTERS --> QUERY
     ROUTERS --> VIS
+    VIS --> COMPILER[Java and C++ compiler service]
     UPLOAD --> PARSER
     UPLOAD --> GRAPH
     UPLOAD --> VECTOR
-    UPLOAD --> RABBIT
+    UPLOAD -. Optional Celery .-> RABBIT
     QUERY --> GRAPH
     QUERY --> VECTOR
     QUERY --> REDIS
@@ -220,8 +214,9 @@ flowchart TB
     VECTOR --> SEARCH
     UPLOAD --> SESSION
     ANALYTICS --> LOCAL
+    LAB --> LOCAL
 ```
-This architecture reflects the shipped split between browser-driven experience and FastAPI-backed project intelligence. Upload and parsing are asynchronous-capable through Celery, while queries and Python traces use the API. Visualizer graphs and JavaScript and TypeScript traces run in browser workers. LocalStorage is used for user-side analytics, SRS, and personalization state, while project graph/vector state lives in Neo4j/SQLite. External health-data integrations (FHIR/HealthLake/ABDM) are not present in this repository.
+This architecture reflects the shipped split between browser-driven experience and FastAPI-backed project intelligence. Upload and parsing are asynchronous-capable through Celery, while queries and Python, Java and C++ traces use the API. Visualizer graphs and JavaScript and TypeScript traces run in browser workers. LocalStorage is used for user-side analytics, SRS, and personalization state, while project graph/vector state lives in Neo4j/SQLite.
 
 Caption: Layered architecture from UI to storage with queue/cache boundaries.
 Alt text: Multi-layer system diagram showing React frontend, FastAPI backend, services, and databases with data flow arrows.
@@ -243,7 +238,7 @@ flowchart LR
     A1 --> A2[Local-only analytics aggregates]
     A2 --> ADM[Admin-like trend view in app]
 ```
-Trust controls in this codebase are implementation-focused: request IDs, strict payload models, environment-driven execution gate, and local data boundaries. There is no explicit consent artifact service, anonymization pipeline, or cryptographic ZKP module in code. Privacy-sensitive behavior is mostly operational: what is persisted locally vs server-side, and what executes in subprocess mode. “Admin trends” are local dashboard/gamification views, not a separate privileged backend role.
+The API validates requests, assigns request IDs and checks execution settings. Keep untrusted clients away from the local stack.
 
 Caption: Privacy/trust checkpoints from request validation to policy-gated execution and local analytics.
 Alt text: Pipeline showing validation, policy gating, data persistence, and response rendering with trust checkpoints.
@@ -287,7 +282,7 @@ Alt text: Role flow map connecting landing entry points to core route experience
 ### 4) Data Flow Diagram
 ```mermaid
 flowchart TB
-    FE[Frontend: Upload/Chat/Dojo/Visualizer] --> API[FastAPI /api routes]
+    FE[Frontend: Upload/Chat/Dojo/Visualizer/Architect] --> API[FastAPI /api routes]
     API --> VAL[Pydantic validation + limits]
     VAL --> UQ{Request Type}
     UQ -->|Upload| TASK[Celery task or local fallback thread]
@@ -339,7 +334,7 @@ flowchart LR
     CH --> CTX
     G --> CTX
 ```
-The repo uses AI primarily for embeddings and browser-side generative chat/cards; there is no model training pipeline in-repo. Deterministic analysis for visualizer is AST + traced subprocess, not LLM-based inference. Monitoring/drift instrumentation is minimal and mostly operational logs, so this section is inference-driven from code structure. Isolation Forest or similar anomaly model is not present.
+Code search uses local embeddings. The Visualizer builds graphs in the browser and runs code in a browser worker, Python subprocess or compiler service depending on language.
 
 Caption: Practical AI/ML pipeline split between embedding/indexing and realtime retrieval/visualization.
 Alt text: Diagram separating offline embedding/index build and realtime retrieval plus deterministic visualizer outputs.
@@ -396,6 +391,9 @@ socraticDev/
 |   |   `-- styles/         # Global tokens/CSS
 |   |-- package.json
 |   `-- vite.config.ts
+|-- compose.yaml
+|-- compose.dev.yaml
+|-- deploy/                # Launchers, compiler, model setup and OCI workflows
 |-- start.bat
 |-- stop.bat
 |-- guide.md
@@ -404,6 +402,11 @@ socraticDev/
 See [Component Index](#component-index) for per-module details and exports.
 
 ## Component Index
+- [System design simulator](frontend/src/features/architect/model.ts) and [course](frontend/src/features/architect/course.ts)
+- [Dojo games](frontend/src/features/dojo/arcade.ts) and [Interview Arena](backend/ARENA.md)
+- [Visualizer](frontend/src/features/visualizer/README.md) and [compiler](deploy/visualizer)
+- [Codebase Explorer](backend/EXPLORER.md)
+
 ### Index Method (how to read this)
 Each module is indexed with:
 - Relative path
@@ -418,7 +421,7 @@ Each module is indexed with:
 
 Where exact internals cannot be fully inferred without runtime interaction, entries are marked `manual-review`.
 
-### Pattern-based detail map (applies to full register)
+### Pattern-based detail map (selected modules)
 | Pattern | Purpose | Inputs / Props | State / Lifecycle | Tests | Complexity |
 |---|---|---|---|---|---|
 | `frontend/src/pages/*` | Route-level composition | Router params + feature props | React hooks lifecycle | No dedicated frontend tests found | Render-bound |
@@ -435,8 +438,8 @@ Where exact internals cannot be fully inferred without runtime interaction, entr
 |---|---|---|---|---|---|---|---|---|
 | `frontend/src/store/useStore.ts` | Global app state + persisted editor/chat/project context | Zustand actions + typed entities | Persist middleware and in-memory updates | `useStore`, document/chat snippet actions | Zustand, browser storage | Imported by most pages/features | indirect only | Action-dependent; list/tree ops mostly O(n) |
 | `frontend/src/services/graphrag-api.ts` | Frontend API client | Typed request interfaces | Axios interceptors + fallback analyzer endpoint probing | `graphragAPI` singleton | Axios | `graphragAPI.getGraphVisualization(...)` | manual-review | Request-bound |
-| `frontend/src/services/ai-provider-service.ts` | Browser-side generative chat + flashcard generation via Amazon Bedrock Nova | `sendMessage`, `generateFlashcards` | lazy client initialization | provider service exports | AWS runtime client | Used by `useChat` and SRS flow | manual-review | Prompt/token-bound |
-| `frontend/src/features/chat/useChat.ts` | Chat orchestration and context enrichment | `sendMessage(content, opts)` | `isLoading`/`error` hook state | `useChat` | Store + Nova provider client | Used by `ChatPanel`, `BuildModePage` | manual-review | O(message_history) |
+| `frontend/src/services/gemini.ts` | Browser-side generative chat + flashcard generation via Gemini or Bedrock | `sendMessageToGemini`, `generateFlashcardsWithGemini` | lazy client initialization | provider service exports | Google and AWS SDKs | Used by `useChat` and SRS flow | manual-review | Prompt/token-bound |
+| `frontend/src/features/chat/useChat.ts` | Chat orchestration and context enrichment | `sendMessage(content, opts)` | `isLoading`/`error` hook state | `useChat` | Store + AI provider client | Used by `ChatPanel`, `BuildModePage` | manual-review | O(message_history) |
 | `frontend/src/features/editor/CodeEditor.tsx` | Monaco editor wrapper + selection/context actions | `CodeEditorProps` | React + Monaco lifecycle | default component | `@monaco-editor/react` | In `/app` and `/build` | manual-review | Render/cursor operations |
 | `frontend/src/features/visualizer/useCodeAnalysis.ts` | Visualizer worker and API orchestration | code, language, mode | abort signal and worker disposal | `useCodeAnalysis` | `graphragAPI` | Used by `CodeVisualizer` | manual-review | O(nodes+edges) sanitization |
 | `frontend/src/features/dojo/DojoPage.tsx` | Dojo challenge container and routing | challenge source/language/mode controls | multiple mode state transitions | default component | dojo mode components + analytics | route `/dojo` | manual-review | mode dependent |
@@ -453,194 +456,20 @@ Where exact internals cannot be fully inferred without runtime interaction, entr
 | `backend/src/services/vector_service.py` | Chroma persistence and semantic retrieval | embeddings + metadata | singleton manager access | `VectorService` | Chroma | legacy collections | `test_vector_service.py` + integration | search vendor-dependent |
 | `backend/src/services/visualizer_ai_service.py` | Deterministic Python call graph/execution trace engine | mode/code/lang/limits | subprocess trace runner | `VisualizerAIService` | `ast`, subprocess | `/api/visualization/analyze` | manual-review | O(AST) for graph; O(steps) for trace |
 
-### Complete source module register (all `frontend/src` and `backend/src` files)
-```text
-backend/src/__init__.py
-backend/src/api/__init__.py
-backend/src/api/auth.py
-backend/src/api/health.py
-backend/src/api/projects.py
-backend/src/api/query.py
-backend/src/api/upload.py
-backend/src/api/visualization.py
-backend/src/celery_app.py
-backend/src/config/__init__.py
-backend/src/config/settings.py
-backend/src/main.py
-backend/src/models/__init__.py
-backend/src/models/api.py
-backend/src/models/base.py
-backend/src/services/__init__.py
-backend/src/services/cache_service.py
-backend/src/services/chroma_manager.py
-backend/src/services/code_parser.py
-backend/src/services/context_retriever.py
-backend/src/services/ai_embedding_client.py
-backend/src/services/graph_service.py
-backend/src/services/neo4j_manager.py
-backend/src/services/project_service.py
-backend/src/services/query_service.py
-backend/src/services/upload_service.py
-backend/src/services/vector_service.py
-backend/src/services/visualizer_ai_service.py
-backend/src/tasks/__init__.py
-backend/src/tasks/upload_tasks.py
-backend/src/utils/__init__.py
-backend/src/utils/errors.py
-backend/src/utils/logging.py
-frontend/src/App.tsx
-frontend/src/components/ComparisonSection.tsx
-frontend/src/components/CTASection.tsx
-frontend/src/components/CustomCursor.tsx
-frontend/src/components/DojoSection.tsx
-frontend/src/components/FeatureSection.tsx
-frontend/src/components/Footer.tsx
-frontend/src/components/Hero.tsx
-frontend/src/components/HowItWorksSection.tsx
-frontend/src/components/index.ts
-frontend/src/components/Loader.tsx
-frontend/src/components/Navbar.tsx
-frontend/src/components/ProblemSection.tsx
-frontend/src/components/ScrollProgress.tsx
-frontend/src/components/SectionIndicators.tsx
-frontend/src/components/SocraticDemoSection.tsx
-frontend/src/components/SolutionSection.tsx
-frontend/src/components/SyntaxHighlighter.tsx
-frontend/src/components/TechStackSection.tsx
-frontend/src/components/ThemeToggle.tsx
-frontend/src/data/examples.ts
-frontend/src/features/analytics/AnalyticsDashboard.tsx
-frontend/src/features/analytics/index.ts
-frontend/src/features/analytics/SkillRadar.tsx
-frontend/src/features/analytics/types.ts
-frontend/src/features/analytics/useAnalytics.ts
-frontend/src/features/chat/ChatInput.tsx
-frontend/src/features/chat/ChatMessage.tsx
-frontend/src/features/chat/ChatPanel.tsx
-frontend/src/features/chat/CodeBlock.tsx
-frontend/src/features/chat/index.ts
-frontend/src/features/chat/useChat.ts
-frontend/src/features/context/ContextManagementPanel.tsx
-frontend/src/features/context/index.ts
-frontend/src/features/dojo/BigOBattle.tsx
-frontend/src/features/dojo/ChallengeIcons.tsx
-frontend/src/features/dojo/ChallengeSourceBadge.tsx
-frontend/src/features/dojo/CodeSurgery.tsx
-frontend/src/features/dojo/CodeTranslation.tsx
-frontend/src/features/dojo/constants.ts
-frontend/src/features/dojo/DojoHub.tsx
-frontend/src/features/dojo/DojoPage.tsx
-frontend/src/features/dojo/ELI5Challenge.tsx
-frontend/src/features/dojo/evaluators/evaluateBigOSelection.ts
-frontend/src/features/dojo/evaluators/evaluateTddTests.ts
-frontend/src/features/dojo/evaluators/evaluateTranslation.ts
-frontend/src/features/dojo/evaluators/index.ts
-frontend/src/features/dojo/examples/bigOExamples.ts
-frontend/src/features/dojo/examples/eli5Examples.ts
-frontend/src/features/dojo/examples/fadedExamples.ts
-frontend/src/features/dojo/examples/index.ts
-frontend/src/features/dojo/examples/mentalExamples.ts
-frontend/src/features/dojo/examples/parsonsExamples.ts
-frontend/src/features/dojo/examples/patternExamples.ts
-frontend/src/features/dojo/examples/surgeryExamples.ts
-frontend/src/features/dojo/examples/tddExamples.ts
-frontend/src/features/dojo/examples/translationExamples.ts
-frontend/src/features/dojo/FadedExamples.tsx
-frontend/src/features/dojo/index.ts
-frontend/src/features/dojo/MentalCompiler.tsx
-frontend/src/features/dojo/ModeSwitcher.tsx
-frontend/src/features/dojo/ParsonsChallenge.tsx
-frontend/src/features/dojo/PatternDetective.tsx
-frontend/src/features/dojo/RubberDuckDebugger.tsx
-frontend/src/features/dojo/TDDChallenge.tsx
-frontend/src/features/dojo/types.ts
-frontend/src/features/dojo/useChallengeAI.ts
-frontend/src/features/editor/CodeEditor.tsx
-frontend/src/features/editor/index.ts
-frontend/src/features/explorer/FileExplorer.tsx
-frontend/src/features/explorer/index.ts
-frontend/src/features/gamification/AchievementCard.tsx
-frontend/src/features/gamification/DailyQuestCard.tsx
-frontend/src/features/gamification/GamificationHub.tsx
-frontend/src/features/gamification/index.ts
-frontend/src/features/gamification/types.ts
-frontend/src/features/gamification/useGamification.ts
-frontend/src/features/graph/DependencyGraph.tsx
-frontend/src/features/graph/GraphPanel.tsx
-frontend/src/features/graph/GraphRAGVisualization.tsx
-frontend/src/features/graph/index.ts
-frontend/src/features/index.ts
-frontend/src/features/metrics/index.ts
-frontend/src/features/metrics/MetricsDashboard.tsx
-frontend/src/features/mode/index.ts
-frontend/src/features/mode/ModeToggle.tsx
-frontend/src/features/onboarding/index.ts
-frontend/src/features/onboarding/Onboarding.tsx
-frontend/src/features/query/GraphQueryInterface.tsx
-frontend/src/features/query/index.ts
-frontend/src/features/search/index.ts
-frontend/src/features/search/SemanticSearch.tsx
-frontend/src/features/srs/aiCardFallback.ts
-frontend/src/features/srs/FlashcardDeck.tsx
-frontend/src/features/srs/GeneratedCardReviewModal.tsx
-frontend/src/features/srs/index.ts
-frontend/src/features/srs/ReviewSession.tsx
-frontend/src/features/srs/SRSDashboard.tsx
-frontend/src/features/srs/types.ts
-frontend/src/features/srs/useSRS.ts
-frontend/src/features/upload/index.ts
-frontend/src/features/upload/ProjectUpload.tsx
-frontend/src/features/visualizer/CallGraphView.tsx
-frontend/src/features/visualizer/CodeInputPanel.tsx
-frontend/src/features/visualizer/CodeVisualizer.tsx
-frontend/src/features/visualizer/ExecutionAnimator.tsx
-frontend/src/features/visualizer/index.ts
-frontend/src/features/visualizer/types.ts
-frontend/src/features/visualizer/useCodeAnalysis.ts
-frontend/src/hooks/useDeviceType.ts
-frontend/src/hooks/useInViewAnimation.ts
-frontend/src/hooks/useMouseParallax.ts
-frontend/src/hooks/useReducedMotion.ts
-frontend/src/hooks/useScrollAnimation.ts
-frontend/src/main.tsx
-frontend/src/pages/AppPage.tsx
-frontend/src/pages/BuildModePage.tsx
-frontend/src/pages/index.ts
-frontend/src/pages/info/AboutPage.tsx
-frontend/src/pages/info/APIPage.tsx
-frontend/src/pages/info/BlogPage.tsx
-frontend/src/pages/info/CareersPage.tsx
-frontend/src/pages/info/ChangelogPage.tsx
-frontend/src/pages/info/ContactPage.tsx
-frontend/src/pages/info/DocsPage.tsx
-frontend/src/pages/info/PressPage.tsx
-frontend/src/pages/LandingPage.tsx
-frontend/src/pages/LearningHub.tsx
-frontend/src/pages/legal/CookiePage.tsx
-frontend/src/pages/legal/PrivacyPage.tsx
-frontend/src/pages/legal/TermsPage.tsx
-frontend/src/services/ai-provider-service.ts
-frontend/src/services/graphrag-api.ts
-frontend/src/services/index.ts
-frontend/src/store/useStore.ts
-frontend/src/styles/globals.css
-frontend/src/ui/Badge.tsx
-frontend/src/ui/Button.tsx
-frontend/src/ui/Card.tsx
-frontend/src/ui/index.ts
-frontend/src/utils/animationVariants.ts
-frontend/src/utils/projectAnalyzer.ts
-frontend/src/vite-env.d.ts
-`n```
 ## API Contracts
+
+Examples below use the host development API at port 8002. For the local Compose stack, use the published web port (default 5173) for `/api/*` routes, including `GET /api/health`. The unprefixed service endpoints are internal to Docker. See [Arena routes](backend/src/arena/api.py) for device-owned attempts.
+
 Auth requirements:
 - No enforced bearer auth on mounted endpoints by default.
 - `backend/src/api/auth.py` contains JWT helpers but router is not mounted in `src/main.py`.
 
 ### Route summary
+
 | Method | Path | Description | Auth |
 |---|---|---|---|
 | GET | `/` | Root metadata | none |
+| GET | `/api/health` | Same-origin launcher readiness | none |
 | GET | `/health` | Basic app health | none |
 | GET | `/health/` | Extended health router basic | none |
 | GET | `/health/detailed` | Service status details | none |
@@ -651,9 +480,9 @@ Auth requirements:
 | POST | `/api/query/callers` | Find callers | none |
 | POST | `/api/query/dependencies` | Find dependencies | none |
 | POST | `/api/query/impact` | Impact analysis | none |
-| GET | `/api/query/index/{project}` | project ID | progress and availability | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
-| POST | `/api/query/index/{project}/retry` | project ID | refreshed status | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
-| POST | `/api/query/discover/{project}` | query or path | ranked file spans | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
+| GET | `/api/query/index/{project}` | Index progress | X-Preview-Token |
+| POST | `/api/query/index/{project}/retry` | Refresh index | X-Preview-Token |
+| POST | `/api/query/discover/{project}` | Ranked file spans | X-Preview-Token |
 | POST | `/api/query/search` | Semantic search | none |
 | POST | `/api/query/context` | Retrieve LLM context | none |
 | GET | `/api/projects/` | List projects | none |
@@ -662,32 +491,6 @@ Auth requirements:
 | DELETE | `/api/projects/{project_id}` | Delete project | none |
 | POST | `/api/visualization/graph` | Graph view data | none |
 | POST | `/api/visualization/analyze` | Deterministic call/execution analysis | none (policy-gated execution) |
-
-### Endpoint contract matrix (all discovered routes)
-| Method | Path | Request schema (shape) | Response schema (shape) | Auth | Example curl | 3rd-party integration mapping |
-|---|---|---|---|---|---|---|
-| GET | `/` | none | `{name,version,docs,health}` | none | `curl http://localhost:8002/` | none |
-| GET | `/health` | none | `{status,version,environment}` | none | `curl http://localhost:8002/health` | none |
-| GET | `/health/` | none | `{status,version,environment,timestamp}` | none | `curl http://localhost:8002/health/` | none |
-| GET | `/health/detailed` | none | `{status,version,services:{neo4j,redis,chroma}}` | none | `curl http://localhost:8002/health/detailed` | none |
-| GET | `/health/metrics` | none | `{cache?,timestamp,error?}` | none | `curl http://localhost:8002/health/metrics` | none |
-| POST | `/api/upload/project` | `multipart: project_name,user_id?,files[]` | `UploadResponse` | none | `curl -X POST .../api/upload/project -F project_name=x -F files=@f.py` | internal only (upload -> parser -> Local EmbeddingGemma -> Neo4j/SQLite) |
-| POST | `/api/upload/github` | `multipart: project_name,github_url,user_id?,branch?` | `UploadResponse` | none | `curl -X POST .../api/upload/github -F project_name=x -F github_url=https://github.com/org/repo` | internal only |
-| GET | `/api/upload/status/{session_id}` | `path: session_id` | `UploadStatusResponse` | none | `curl .../api/upload/status/session_x` | none |
-| POST | `/api/query/callers` | `{function_id,project_id}` | serialized `QueryResult` | none | `curl -X POST .../api/query/callers -d '{...}'` | internal graph/vector services only |
-| POST | `/api/query/dependencies` | `{function_id,project_id}` | serialized `QueryResult` | none | `curl -X POST .../api/query/dependencies -d '{...}'` | internal only |
-| POST | `/api/query/impact` | `{function_id,project_id,max_depth?}` | serialized `ImpactResult` | none | `curl -X POST .../api/query/impact -d '{...}'` | internal only |
-| GET | `/api/query/index/{project}` | project ID | progress and availability | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
-| POST | `/api/query/index/{project}/retry` | project ID | refreshed status | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
-| POST | `/api/query/discover/{project}` | query or path | ranked file spans | X-Preview-Token | [Details](backend/EXPLORER.md) | local |
-| POST | `/api/query/search` | `{query,project_ids[],top_k?}` | `{results,count}` | X-Preview-Token | `curl -X POST .../api/query/search -d '{...}'` | internal only |
-| POST | `/api/query/context` | `{query,project_id,token_budget?,manual_entity_ids?}` | context, entities, token usage | X-Preview-Token | `curl -X POST .../api/query/context -d '{...}'` | internal only |
-| GET | `/api/projects/` | none | `ProjectResponse[]` | none | `curl .../api/projects/` | none |
-| GET | `/api/projects/{project_id}` | `path: project_id` | `ProjectResponse` | none | `curl .../api/projects/proj_x` | none |
-| PUT | `/api/projects/{project_id}` | `{changed_files[],deleted_files[]}` | `{message,stats}` | X-Preview-Token | `curl -X PUT .../api/projects/proj_x -d '{...}'` | none |
-| DELETE | `/api/projects/{project_id}` | `path: project_id` | `{message,stats}` | X-Preview-Token | `curl -X DELETE .../api/projects/proj_x` | none |
-| POST | `/api/visualization/graph` | `{project_id,...filters}` | `{nodes,edges,stats,coverage}` | none | `curl -X POST .../api/visualization/graph -d '{...}'` | internal only |
-| POST | `/api/visualization/analyze` | `{mode,code,language,max_steps?,timeout_ms?,allow_execution?}` | graph/execution payload + `meta` | none | `curl -X POST .../api/visualization/analyze -d '{...}'` | internal deterministic engine; no FHIR/HealthLake/ABDM |
 
 ### Contracts and examples
 #### POST `/api/upload/project`
@@ -793,17 +596,15 @@ curl -X POST http://localhost:8002/api/visualization/analyze \
   -d "{\"mode\":\"graph\",\"language\":\"python\",\"code\":\"def f():\\n  pass\"}"
 ```
 
-3rd-party integration mapping (FHIR/HealthLake/ABDM):
-- Not detected in source tree. No route currently maps to those healthcare APIs.
-
 ## Data Flow & State Management
 ```mermaid
 flowchart LR
     UI[React Routes] --> STORE[Zustand useStore]
+    UI --> ARCH[Architect drafts and results] --> LS
     STORE --> CHAT[Chat features]
     STORE --> EDITOR[Editor docs/tabs]
     STORE --> PROJECT[Uploaded project context]
-    CHAT --> NOVA[Frontend Amazon Bedrock Nova service]
+    CHAT --> PROVIDER[Gemini or Bedrock]
     PROJECT --> API[graphrag-api client]
     API --> BACKEND[FastAPI]
     BACKEND --> DB[(Neo4j/SQLite/Redis)]
@@ -821,8 +622,7 @@ Frontend keeps most UX state in Zustand + feature hooks. Project graph/context c
 - Semantic retrieval:
   - QueryService merges vector similarity + graph lookups.
 - Generative chat/cards:
-  - Frontend AI client path uses Amazon Bedrock Nova model naming.
-  - Product-facing model badge string  via `getModelName()` to `amazon-nova-lite`.
+  - The browser client defaults to Gemini and also supports Bedrock. Arena uses its own server-side Gemini configuration.
 - Deterministic code analysis:
   - `backend/src/services/visualizer_ai_service.py` (AST + subprocess trace; no LLM needed for visualizer).
 
@@ -840,230 +640,3 @@ Frontend keeps most UX state in Zustand + feature hooks. Project graph/context c
 - Theme state in store (`light`/`dark`), toggled via `ThemeToggle`.
 - Custom cursor with desktop/reduced-motion/pointer gating.
 - Motion stack: Framer Motion, GSAP, Lenis.
-
-## Testing
-### Backend
-- Unit tests in `backend/tests/unit`
-- Integration tests in `backend/tests/integration`
-- Config in `backend/pytest.ini`
-
-Run:
-```bash
-cd backend && pytest
-```
-
-### Frontend
-- No dedicated frontend test suite files detected in repository (`manual-review`).
-- Current quality gates are lint/build and manual verification.
-
-## Build & Deployment
-[Optional Mumbai A1 capacity monitor](deploy/oci-watch/README.md) — disabled by default, with offline tests and GitHub issue alerts.
-
-### Build
-```bash
-cd frontend && npm run build
-cd backend && docker build -t socraticdev-backend .
-```
-
-### Runtime topology (implemented single-host EC2 pattern)
-- Frontend static files served by Nginx (`/var/www/socraticdev`).
-- Nginx reverse-proxies `/api/*` to backend container.
-- Backend FastAPI + Celery worker run with Docker Compose.
-- Data services on same instance: Neo4j, Chroma, Redis, RabbitMQ, Postgres.
-
-### AWS deployment process (your current setup)
-1. Launch EC2 Ubuntu 22.04 LTS (`t3.large`, ~50GB gp3).
-2. Allocate and attach Elastic IP (your setup uses `52.3.102.238`).
-3. Security group inbound:
-   - SSH `22` from your IP only
-   - HTTP `80` from `0.0.0.0/0`
-   - HTTPS `443` from `0.0.0.0/0`
-4. Point GoDaddy DNS:
-   - `A` record: `@ -> 52.3.102.238`
-   - `CNAME` record: `www -> socrativedev.in`
-5. Deploy Nginx server block with:
-   - `server_name socrativedev.in www.socrativedev.in;`
-   - static root `/var/www/socraticdev`
-   - reverse proxy for `/api/` to `http://127.0.0.1:8000/api/`
-6. Build and sync frontend:
-   ```bash
-   cd ~/socraticDev/frontend
-   npm ci
-   npm run build
-   sudo rsync -a --delete ~/socraticDev/frontend/dist/ /var/www/socraticdev/
-   ```
-7. Start backend stack:
-   ```bash
-   cd ~/socraticDev/backend
-   docker compose -f docker-compose.prod.yml up -d --build
-   ```
-8. Enable HTTPS with Certbot:
-   ```bash
-   sudo certbot --nginx -d socrativedev.in -d www.socrativedev.in
-   ```
-9. Validate:
-   - `https://socrativedev.in`
-   - `https://www.socrativedev.in`
-   - `curl http://localhost:8000/health`
-
-## Troubleshooting
-- `Analyzer endpoint not found (404)`: verify backend route `/api/visualization/analyze` and base URL.
-- Upload stuck queued: ensure Celery worker is up or local fallback thread is active.
-- Visualizer execution blocked in prod: set `VISUALIZER_EXECUTION_ENABLED=true` and `VISUALIZER_EXECUTION_ALLOW_IN_PRODUCTION=true`.
-- Chat/provider env mismatch: verify frontend `.env.local` and backend `.env` values, then rebuild frontend and restart backend containers.
-
-## Contributing
-- Frontend: `npm run lint`, `npm run build`
-- Backend: `pytest`
-- Keep API contracts stable and update env examples when adding new vars.
-## Validation & Manifest
-```json
-{
-  "docs_manifest": {
-    "files_scanned_count": 278,
-    "source_files_indexed_count": 191,
-    "frontend_source_files_count": 154,
-    "backend_source_files_count": 37,
-    "diagrams_generated": [
-      "layered_system_architecture",
-      "privacy_and_trust_layer",
-      "application_role_flows",
-      "data_flow_diagram",
-      "ai_ml_pipeline",
-      "why_this_stack"
-    ],
-    "components_indexed_count": 191,
-    "api_routes_count": 19,
-    "issues_flagged_count": 12,
-    "run_timestamp": "2026-03-05T16:25:00+05:30"
-  },
-  "issues_flagged": [
-    {
-      "id": "VAL-001",
-      "title": "Frontend direct provider calls remain in browser (secret exposure risk)",
-      "evidence": "frontend AI provider service; frontend/src/features/chat/useChat.ts",
-      "severity": "high"
-    },
-    {
-      "id": "VAL-002",
-      "title": "No frontend automated test files detected",
-      "evidence": "frontend/src tree scan; no *.test.* or *.spec.* found",
-      "severity": "medium"
-    },
-    {
-      "id": "VAL-003",
-      "title": "Auth helpers exist but auth router is not mounted",
-      "evidence": "backend/src/api/auth.py and backend/src/main.py router includes",
-      "severity": "medium"
-    },
-    {
-      "id": "VAL-004",
-      "title": "Some frontend API request interfaces mismatch backend field names",
-      "evidence": "frontend/src/services/graphrag-api.ts FindCallersRequest uses entity_name vs backend expects function_id",
-      "severity": "high"
-    },
-    {
-      "id": "VAL-005",
-      "title": "Package range versions differ from lock-resolved versions",
-      "evidence": "frontend/package.json vs frontend/package-lock.json (vite/tailwind/zustand)",
-      "severity": "low"
-    },
-    {
-      "id": "VAL-006",
-      "title": "Role-flow diagram uses inferred roles; no backend RBAC role model",
-      "evidence": "route/page structure only",
-      "severity": "low"
-    },
-    {
-      "id": "VAL-007",
-      "title": "Privacy pipeline uses operational controls; no explicit consent/ZKP implementation",
-      "evidence": "no consent artifact or zk modules found in source",
-      "severity": "low"
-    },
-    {
-      "id": "VAL-008",
-      "title": "upload_sessions local filesystem storage is single-node oriented",
-      "evidence": "backend/src/services/upload_service.py SESSION_STORAGE_DIR",
-      "severity": "medium"
-    },
-    {
-      "id": "VAL-009",
-      "title": "compose/deployment files still expose some localhost-centric defaults",
-      "evidence": "backend/.env.example and compose files",
-      "severity": "low"
-    },
-    {
-      "id": "VAL-010",
-      "title": "Frontend README/env examples may still include legacy provider naming",
-      "evidence": "frontend/.env.example vs runtime selection",
-      "severity": "low"
-    },
-    {
-      "id": "VAL-011",
-      "title": "Data integration references (FHIR/HealthLake/ABDM) not present in code",
-      "evidence": "repo-wide search did not find implementation",
-      "severity": "info"
-    },
-    {
-      "id": "VAL-012",
-      "title": "Some UI strings contain mojibake artifacts",
-      "evidence": "frontend/src/features/chat/useChat.ts error/help strings",
-      "severity": "low"
-    }
-  ]
-}
-```
-
-## VALIDATION CHECKLIST
-- [x] Double-verified backend API port and prefix (`backend/src/config/settings.py` + `backend/.env.example`).
-- [x] Double-verified mounted routers (`backend/src/main.py` + route decorators in `backend/src/api/*`).
-- [x] Double-verified visualizer production gate keys (`backend/src/config/settings.py` + `backend/src/api/visualization.py` + compose env).
-- [x] Double-verified frontend dependency declarations (`frontend/package.json`) against lock resolutions (`frontend/package-lock.json`).
-- [x] Double-verified frontend env keys usage (`frontend/.env.example` + `frontend/src/services/*`).
-- [x] Verified Celery upload processing path and local fallback (`upload_service.py` + `upload_tasks.py`).
-- [ ] Human review needed: full per-file props/lifecycle deep extraction for every UI component (index includes path+purpose; exhaustive prop semantics for all files not fully expanded).
-- [ ] Human review needed: security hardening posture for running visualizer subprocess in internet-exposed production.
-- [ ] Human review needed: API request type mismatch in frontend client (`entity_name` vs `function_id`) impact across all call sites.
-- [ ] Human review needed: multi-instance upload session consistency strategy beyond local JSON session files.
-- [ ] Human review needed: migration plan for moving browser-side Nova provider calls behind backend proxy for key protection.
-- [ ] Human review needed: confirm whether lockfile-resolved versions are the intended release targets.
-
-## Appendix
-### A) Source evidence quick references
-- Frontend env usage:
-  - `frontend/src/services/ai-provider-service.ts`
-  - `frontend/src/services/graphrag-api.ts`
-- Backend router mounts:
-  - `backend/src/main.py`
-- Route definitions:
-  - `backend/src/api/upload.py`
-  - `backend/src/api/query.py`
-  - `backend/src/api/projects.py`
-  - `backend/src/api/visualization.py`
-  - `backend/src/api/health.py`
-- Visualizer deterministic engine:
-  - `backend/src/services/visualizer_ai_service.py`
-- Upload pipeline:
-  - `backend/src/services/upload_service.py`
-  - `backend/src/tasks/upload_tasks.py`
-
-### B) Mermaid export helper
-Use Mermaid CLI locally:
-```bash
-npx @mermaid-js/mermaid-cli -i diagram.mmd -o diagram.svg
-```
-
-### C) Minimal smoke test script (manual)
-```bash
-# backend health
-curl http://localhost:8002/health
-
-# upload status probe (replace session id)
-curl http://localhost:8002/api/upload/status/session_xxx
-
-# visualizer analyze
-curl -X POST http://localhost:8002/api/visualization/analyze \
-  -H "Content-Type: application/json" \
-  -d '{"mode":"graph","language":"python","code":"def f():\n  return 1"}'
-```
-

@@ -144,6 +144,7 @@ async def general_exception_handler(request: Request, exc: Exception):
 
 
 # Health check endpoint
+@app.get("/api/health", include_in_schema=False)
 @app.get("/health", tags=["Health"])
 async def health_check():
     """Health check endpoint."""
