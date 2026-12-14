@@ -1,5 +1,5 @@
+import { SURGERY_EXAMPLES } from './surgeryExamples';
 // Parsons Problem Hardcoded Examples
-// 15 examples per language × 7 languages = 105 examples
 
 export interface ParsonsExample {
     title: string;
@@ -579,11 +579,9 @@ const javascriptParsons: ParsonsExample[] = [
         solution: [
             "class Counter {",
             "    #count = 0;",
-            "    ",
             "    increment() {",
             "        this.#count++;",
             "    }",
-            "    ",
             "    getCount() {",
             "        return this.#count;",
             "    }",
@@ -637,18 +635,19 @@ const javascriptParsons: ParsonsExample[] = [
     }
 ];
 
-// Export all parsons examples
-// Note: TypeScript reuses JavaScript (very similar syntax)
-// Java/C++/Go/Rust use Python as fallback - proper examples coming soon
 export const PARSONS_EXAMPLES: Record<string, ParsonsExample[]> = {
-    python: pythonParsons,
-    javascript: javascriptParsons,
-    typescript: javascriptParsons.map(e => ({ ...e, language: 'typescript' })),
-    java: pythonParsons.map(e => ({ ...e, language: 'java' })),
-    cpp: pythonParsons.map(e => ({ ...e, language: 'cpp' })),
-    go: pythonParsons.map(e => ({ ...e, language: 'go' })),
-    rust: pythonParsons.map(e => ({ ...e, language: 'rust' }))
+    python: pythonParsons, javascript: javascriptParsons,
 };
+for (const [language, repairs] of Object.entries(SURGERY_EXAMPLES)) {
+    if (PARSONS_EXAMPLES[language]) continue;
+    PARSONS_EXAMPLES[language] = repairs.map(p => ({
+        language, title: p.title,
+        description: 'Rebuild the working program from top to bottom',
+        solution: p.correctCode.split('\n').filter(line => line.trim()),
+        distractors: p.bugs.map(b => p.buggyCode.split('\n')[b.lineNumber - 1]),
+        hints: p.bugs.map(b => b.hint),
+    }));
+}
 
 export function getRandomParsonsExample(language: string): ParsonsExample {
     const examples = PARSONS_EXAMPLES[language] || PARSONS_EXAMPLES.python;

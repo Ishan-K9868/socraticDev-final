@@ -1,940 +1,649 @@
-// Code Surgery Hardcoded Examples
-// Language-specific examples for each supported language
-
+// Each exercise starts from a working reference. A patch changes exactly one line.
+export interface Patch {
+    lineNumber: number;
+    description: string;
+    hint: string;
+    fix: string;
+    alternative: string;
+}
 export interface SurgeryExample {
     title: string;
     description: string;
     buggyCode: string;
     correctCode: string;
-    bugs: Array<{
-        lineNumber: number;
-        bugType: 'logic' | 'off-by-one' | 'missing-check' | 'wrong-operator' | 'syntax';
-        description: string;
-        hint: string;
-        fix: string;
-    }>;
+    bugs: Patch[];
     language: string;
 }
 
-// ============================================================================
-// PYTHON EXAMPLES
-// ============================================================================
-const pythonSurgery: SurgeryExample[] = [
-    {
-        title: "Binary Search Bug",
-        description: "Find bugs in binary search implementation",
-        buggyCode: `def binary_search(arr, target):
-    left = 0
-    right = len(arr)
-    while left < right:
-        mid = (left + right) // 2
-        if arr[mid] == target:
-            return mid
-        elif arr[mid] < target:
-            left = mid
-        else:
-            right = mid
-    return -1`,
-        correctCode: `def binary_search(arr, target):
-    left = 0
-    right = len(arr) - 1
-    while left <= right:
-        mid = (left + right) // 2
-        if arr[mid] == target:
-            return mid
-        elif arr[mid] < target:
-            left = mid + 1
-        else:
-            right = mid - 1
-    return -1`,
-        bugs: [
-            { lineNumber: 3, bugType: 'off-by-one', description: 'right should be len(arr) - 1', hint: 'Array indices are 0 to len-1', fix: 'right = len(arr) - 1' },
-            { lineNumber: 9, bugType: 'logic', description: 'left = mid causes infinite loop', hint: 'Need to move past mid', fix: 'left = mid + 1' }
-        ],
-        language: 'python'
-    },
-    {
-        title: "Find Maximum Bug",
-        description: "Find the maximum value in a list",
-        buggyCode: `def find_max(arr):
-    max_val = 0
-    for i in range(len(arr)):
-        if arr[i] >= max_val:
-            max_val = arr[i]
-    return max_val`,
-        correctCode: `def find_max(arr):
-    if not arr:
-        return None
-    max_val = arr[0]
-    for i in range(1, len(arr)):
-        if arr[i] > max_val:
-            max_val = arr[i]
-    return max_val`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'Initializing to 0 fails for all-negative arrays', hint: 'What if all numbers are negative?', fix: 'max_val = arr[0]' }
-        ],
-        language: 'python'
-    },
-    {
-        title: "Sum Nested Array",
-        description: "Sum all elements in nested array",
-        buggyCode: `def sum_nested(arr):
-    total = 0
-    for item in arr:
-        if type(item) == list:
-            total += sum_nested(item)
-        total += item
-    return total`,
-        correctCode: `def sum_nested(arr):
-    total = 0
-    for item in arr:
-        if isinstance(item, list):
-            total += sum_nested(item)
-        else:
-            total += item
-    return total`,
-        bugs: [
-            { lineNumber: 6, bugType: 'logic', description: 'Missing else: adds items twice when not a list', hint: 'Should only add item if not a list', fix: 'else: total += item' }
-        ],
-        language: 'python'
-    },
-    {
-        title: "Factorial Bug",
-        description: "Calculate factorial of n",
-        buggyCode: `def factorial(n):
-    result = 0
-    for i in range(1, n):
-        result *= i
-    return result`,
-        correctCode: `def factorial(n):
-    result = 1
-    for i in range(1, n + 1):
-        result *= i
-    return result`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'result should start at 1, not 0', hint: 'What happens when you multiply by 0?', fix: 'result = 1' },
-            { lineNumber: 3, bugType: 'off-by-one', description: 'range should include n', hint: 'range(1, n) excludes n', fix: 'range(1, n + 1)' }
-        ],
-        language: 'python'
-    },
-    {
-        title: "Reverse String Bug",
-        description: "Reverse a string",
-        buggyCode: `def reverse_string(s):
-    result = ""
-    for i in range(len(s)):
-        result = s[i] + result
-    return s`,
-        correctCode: `def reverse_string(s):
-    result = ""
-    for i in range(len(s)):
-        result = s[i] + result
-    return result`,
-        bugs: [
-            { lineNumber: 5, bugType: 'logic', description: 'Returns original string s instead of result', hint: 'Check what variable is returned', fix: 'return result' }
-        ],
-        language: 'python'
-    }
-];
-
-// ============================================================================
-// JAVASCRIPT EXAMPLES
-// ============================================================================
-const javascriptSurgery: SurgeryExample[] = [
-    {
-        title: "Binary Search Bug",
-        description: "Find bugs in binary search implementation",
-        buggyCode: `function binarySearch(arr, target) {
-    let left = 0;
-    let right = arr.length;
-    while (left < right) {
-        const mid = Math.floor((left + right) / 2);
-        if (arr[mid] === target) return mid;
-        if (arr[mid] < target) left = mid;
-        else right = mid;
-    }
-    return -1;
-}`,
-        correctCode: `function binarySearch(arr, target) {
-    let left = 0;
-    let right = arr.length - 1;
-    while (left <= right) {
-        const mid = Math.floor((left + right) / 2);
-        if (arr[mid] === target) return mid;
-        if (arr[mid] < target) left = mid + 1;
-        else right = mid - 1;
-    }
-    return -1;
-}`,
-        bugs: [
-            { lineNumber: 3, bugType: 'off-by-one', description: 'right should be arr.length - 1', hint: 'Array indices are 0 to length-1', fix: 'right = arr.length - 1' },
-            { lineNumber: 7, bugType: 'logic', description: 'left = mid causes infinite loop', hint: 'Need to move past mid', fix: 'left = mid + 1' }
-        ],
-        language: 'javascript'
-    },
-    {
-        title: "Find Maximum Bug",
-        description: "Find the maximum value in array",
-        buggyCode: `function findMax(arr) {
-    let max = 0;
-    for (let i = 0; i <= arr.length; i++) {
-        if (arr[i] > max) {
-            max = arr[i];
-        }
-    }
-    return max;
-}`,
-        correctCode: `function findMax(arr) {
-    if (arr.length === 0) return undefined;
-    let max = arr[0];
-    for (let i = 1; i < arr.length; i++) {
-        if (arr[i] > max) {
-            max = arr[i];
-        }
-    }
-    return max;
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'Initializing to 0 fails for all-negative arrays', hint: 'What if all numbers are negative?', fix: 'max = arr[0]' },
-            { lineNumber: 3, bugType: 'off-by-one', description: 'i <= arr.length causes array out of bounds', hint: 'Array indices go up to length - 1', fix: 'i < arr.length' }
-        ],
-        language: 'javascript'
-    },
-    {
-        title: "Sum Nested Array",
-        description: "Sum all elements in nested array",
-        buggyCode: `function sumNested(arr) {
-    let total = 0;
-    for (const item of arr) {
-        if (Array.isArray(item)) {
-            total += sumNested(item);
-        }
-        total += item;
-    }
-    return total;
-}`,
-        correctCode: `function sumNested(arr) {
-    let total = 0;
-    for (const item of arr) {
-        if (Array.isArray(item)) {
-            total += sumNested(item);
-        } else {
-            total += item;
-        }
-    }
-    return total;
-}`,
-        bugs: [
-            { lineNumber: 7, bugType: 'logic', description: 'Missing else: adds items twice when not array', hint: 'Should only add if not array', fix: 'else { total += item; }' }
-        ],
-        language: 'javascript'
-    },
-    {
-        title: "Factorial Bug",
-        description: "Calculate factorial of n",
-        buggyCode: `function factorial(n) {
-    let result = 0;
-    for (let i = 1; i < n; i++) {
-        result *= i;
-    }
-    return result;
-}`,
-        correctCode: `function factorial(n) {
-    let result = 1;
-    for (let i = 1; i <= n; i++) {
-        result *= i;
-    }
-    return result;
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'result should start at 1, not 0', hint: '0 * anything = 0', fix: 'result = 1' },
-            { lineNumber: 3, bugType: 'off-by-one', description: 'Loop should include n', hint: 'i < n excludes n', fix: 'i <= n' }
-        ],
-        language: 'javascript'
-    },
-    {
-        title: "Async Fetch Bug",
-        description: "Fetch data with proper error handling",
-        buggyCode: `async function fetchData(url) {
-    const response = fetch(url);
-    if (response.ok) {
-        return response.json();
-    }
-    throw new Error('Failed');
-}`,
-        correctCode: `async function fetchData(url) {
-    const response = await fetch(url);
-    if (response.ok) {
-        return await response.json();
-    }
-    throw new Error('Failed');
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'Missing await for fetch promise', hint: 'fetch returns a Promise', fix: 'await fetch(url)' },
-            { lineNumber: 4, bugType: 'logic', description: 'Missing await for json() promise', hint: '.json() also returns a Promise', fix: 'await response.json()' }
-        ],
-        language: 'javascript'
-    }
-];
-
-// ============================================================================
-// JAVA EXAMPLES
-// ============================================================================
-const javaSurgery: SurgeryExample[] = [
-    {
-        title: "Binary Search Bug",
-        description: "Find bugs in binary search implementation",
-        buggyCode: `public int binarySearch(int[] arr, int target) {
-    int left = 0;
-    int right = arr.length;
-    while (left < right) {
-        int mid = (left + right) / 2;
-        if (arr[mid] == target) return mid;
-        if (arr[mid] < target) left = mid;
-        else right = mid;
-    }
-    return -1;
-}`,
-        correctCode: `public int binarySearch(int[] arr, int target) {
-    int left = 0;
-    int right = arr.length - 1;
-    while (left <= right) {
-        int mid = left + (right - left) / 2;
-        if (arr[mid] == target) return mid;
-        if (arr[mid] < target) left = mid + 1;
-        else right = mid - 1;
-    }
-    return -1;
-}`,
-        bugs: [
-            { lineNumber: 3, bugType: 'off-by-one', description: 'right should be arr.length - 1', hint: 'Array indices are 0 to length-1', fix: 'right = arr.length - 1' },
-            { lineNumber: 5, bugType: 'logic', description: 'Integer overflow possible with (left + right)', hint: 'What if left + right overflows?', fix: 'left + (right - left) / 2' }
-        ],
-        language: 'java'
-    },
-    {
-        title: "Find Maximum Bug",
-        description: "Find the maximum value in array",
-        buggyCode: `public int findMax(int[] arr) {
-    int max = 0;
-    for (int i = 0; i <= arr.length; i++) {
-        if (arr[i] > max) {
-            max = arr[i];
-        }
-    }
-    return max;
-}`,
-        correctCode: `public int findMax(int[] arr) {
-    if (arr.length == 0) throw new IllegalArgumentException();
-    int max = arr[0];
-    for (int i = 1; i < arr.length; i++) {
-        if (arr[i] > max) {
-            max = arr[i];
-        }
-    }
-    return max;
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'Initializing to 0 fails for negative arrays', hint: 'What if all numbers are negative?', fix: 'max = arr[0]' },
-            { lineNumber: 3, bugType: 'off-by-one', description: 'i <= arr.length causes ArrayIndexOutOfBoundsException', hint: 'Array indices go up to length - 1', fix: 'i < arr.length' }
-        ],
-        language: 'java'
-    },
-    {
-        title: "String Equals Bug",
-        description: "Compare two strings correctly",
-        buggyCode: `public boolean areEqual(String a, String b) {
-    if (a == b) {
-        return true;
-    }
-    return false;
-}`,
-        correctCode: `public boolean areEqual(String a, String b) {
-    if (a == null || b == null) {
-        return a == b;
-    }
-    return a.equals(b);
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: '== compares references, not content', hint: 'In Java, == checks if same object', fix: 'a.equals(b)' }
-        ],
-        language: 'java'
-    },
-    {
-        title: "ArrayList Remove Bug",
-        description: "Remove elements while iterating",
-        buggyCode: `public void removeEvens(ArrayList<Integer> list) {
-    for (int i = 0; i < list.size(); i++) {
-        if (list.get(i) % 2 == 0) {
-            list.remove(i);
-        }
-    }
-}`,
-        correctCode: `public void removeEvens(ArrayList<Integer> list) {
-    for (int i = list.size() - 1; i >= 0; i--) {
-        if (list.get(i) % 2 == 0) {
-            list.remove(i);
-        }
-    }
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'Forward iteration skips elements after remove', hint: 'List shrinks when you remove', fix: 'Iterate backwards' }
-        ],
-        language: 'java'
-    },
-    {
-        title: "Factorial Integer Overflow",
-        description: "Calculate factorial safely",
-        buggyCode: `public int factorial(int n) {
-    int result = 0;
-    for (int i = 1; i < n; i++) {
-        result *= i;
-    }
-    return result;
-}`,
-        correctCode: `public long factorial(int n) {
-    long result = 1;
-    for (int i = 1; i <= n; i++) {
-        result *= i;
-    }
-    return result;
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'result should start at 1, not 0', hint: '0 * anything = 0', fix: 'result = 1' },
-            { lineNumber: 3, bugType: 'off-by-one', description: 'Loop should include n', hint: 'i < n excludes n', fix: 'i <= n' }
-        ],
-        language: 'java'
-    }
-];
-
-// ============================================================================
-// TYPESCRIPT EXAMPLES
-// ============================================================================
-const typescriptSurgery: SurgeryExample[] = [
-    {
-        title: "Binary Search Bug",
-        description: "Find bugs in binary search implementation",
-        buggyCode: `function binarySearch(arr: number[], target: number): number {
-    let left = 0;
-    let right = arr.length;
-    while (left < right) {
-        const mid = Math.floor((left + right) / 2);
-        if (arr[mid] === target) return mid;
-        if (arr[mid] < target) left = mid;
-        else right = mid;
-    }
-    return -1;
-}`,
-        correctCode: `function binarySearch(arr: number[], target: number): number {
-    let left = 0;
-    let right = arr.length - 1;
-    while (left <= right) {
-        const mid = Math.floor((left + right) / 2);
-        if (arr[mid] === target) return mid;
-        if (arr[mid] < target) left = mid + 1;
-        else right = mid - 1;
-    }
-    return -1;
-}`,
-        bugs: [
-            { lineNumber: 3, bugType: 'off-by-one', description: 'right should be arr.length - 1', hint: 'Array indices are 0 to length-1', fix: 'right = arr.length - 1' },
-            { lineNumber: 7, bugType: 'logic', description: 'left = mid causes infinite loop', hint: 'Need to move past mid', fix: 'left = mid + 1' }
-        ],
-        language: 'typescript'
-    },
-    {
-        title: "Type Guard Bug",
-        description: "Proper type narrowing",
-        buggyCode: `interface User { name: string; age: number; }
-interface Admin { name: string; role: string; }
-
-function greet(person: User | Admin): string {
-    if (person.role) {
-        return \`Admin \${person.name}\`;
-    }
-    return \`User \${person.name}\`;
-}`,
-        correctCode: `interface User { name: string; age: number; }
-interface Admin { name: string; role: string; }
-
-function greet(person: User | Admin): string {
-    if ('role' in person) {
-        return \`Admin \${person.name}\`;
-    }
-    return \`User \${person.name}\`;
-}`,
-        bugs: [
-            { lineNumber: 5, bugType: 'logic', description: 'Accessing role without type guard causes error', hint: 'Use "in" operator for type narrowing', fix: "'role' in person" }
-        ],
-        language: 'typescript'
-    },
-    {
-        title: "Optional Chaining Bug",
-        description: "Handle nested optional properties",
-        buggyCode: `interface Config {
-    settings?: { theme?: string };
-}
-
-function getTheme(config: Config): string {
-    return config.settings.theme || 'dark';
-}`,
-        correctCode: `interface Config {
-    settings?: { theme?: string };
-}
-
-function getTheme(config: Config): string {
-    return config.settings?.theme ?? 'dark';
-}`,
-        bugs: [
-            { lineNumber: 6, bugType: 'missing-check', description: 'settings may be undefined, will crash', hint: 'Use optional chaining ?.', fix: 'config.settings?.theme' }
-        ],
-        language: 'typescript'
-    },
-    {
-        title: "Generic Function Bug",
-        description: "Proper generic constraint",
-        buggyCode: `function getFirst<T>(arr: T[]): T {
-    return arr[0];
-}
-
-const result = getFirst([]);`,
-        correctCode: `function getFirst<T>(arr: T[]): T | undefined {
-    if (arr.length === 0) return undefined;
-    return arr[0];
-}
-
-const result = getFirst([]);`,
-        bugs: [
-            { lineNumber: 1, bugType: 'missing-check', description: 'Return type should handle empty array', hint: 'What if array is empty?', fix: 'T | undefined' }
-        ],
-        language: 'typescript'
-    },
-    {
-        title: "Async/Await Type Bug",
-        description: "Handle async function return types",
-        buggyCode: `async function fetchUser(id: number) {
-    const response = fetch(\`/api/users/\${id}\`);
-    const data = response.json();
-    return data;
-}`,
-        correctCode: `async function fetchUser(id: number): Promise<User> {
-    const response = await fetch(\`/api/users/\${id}\`);
-    const data = await response.json();
-    return data;
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'Missing await for fetch promise', hint: 'fetch returns a Promise', fix: 'await fetch(...)' },
-            { lineNumber: 3, bugType: 'logic', description: 'Missing await for json() promise', hint: '.json() returns a Promise', fix: 'await response.json()' }
-        ],
-        language: 'typescript'
-    }
-];
-
-// ============================================================================
-// C++ EXAMPLES
-// ============================================================================
-const cppSurgery: SurgeryExample[] = [
-    {
-        title: "Binary Search Bug",
-        description: "Find bugs in binary search implementation",
-        buggyCode: `int binarySearch(vector<int>& arr, int target) {
-    int left = 0;
-    int right = arr.size();
-    while (left < right) {
-        int mid = (left + right) / 2;
-        if (arr[mid] == target) return mid;
-        if (arr[mid] < target) left = mid;
-        else right = mid;
-    }
-    return -1;
-}`,
-        correctCode: `int binarySearch(vector<int>& arr, int target) {
-    int left = 0;
-    int right = arr.size() - 1;
-    while (left <= right) {
-        int mid = left + (right - left) / 2;
-        if (arr[mid] == target) return mid;
-        if (arr[mid] < target) left = mid + 1;
-        else right = mid - 1;
-    }
-    return -1;
-}`,
-        bugs: [
-            { lineNumber: 3, bugType: 'off-by-one', description: 'right should be arr.size() - 1', hint: 'Vector indices are 0 to size-1', fix: 'right = arr.size() - 1' },
-            { lineNumber: 7, bugType: 'logic', description: 'left = mid causes infinite loop', hint: 'Need to move past mid', fix: 'left = mid + 1' }
-        ],
-        language: 'cpp'
-    },
-    {
-        title: "Memory Leak Bug",
-        description: "Prevent memory leaks with new/delete",
-        buggyCode: `void processData() {
-    int* arr = new int[100];
-    if (someCondition()) {
-        return;
-    }
-    delete[] arr;
-}`,
-        correctCode: `void processData() {
-    unique_ptr<int[]> arr = make_unique<int[]>(100);
-    if (someCondition()) {
-        return;
-    }
-    // Automatically deleted
-}`,
-        bugs: [
-            { lineNumber: 4, bugType: 'logic', description: 'Early return causes memory leak', hint: 'delete[] never called on early return', fix: 'Use smart pointer' }
-        ],
-        language: 'cpp'
-    },
-    {
-        title: "Iterator Invalidation",
-        description: "Safe iteration while modifying",
-        buggyCode: `void removeEvens(vector<int>& v) {
-    for (auto it = v.begin(); it != v.end(); ++it) {
-        if (*it % 2 == 0) {
-            v.erase(it);
-        }
-    }
-}`,
-        correctCode: `void removeEvens(vector<int>& v) {
-    for (auto it = v.begin(); it != v.end(); ) {
-        if (*it % 2 == 0) {
-            it = v.erase(it);
-        } else {
-            ++it;
-        }
-    }
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: '++it after erase() uses invalid iterator', hint: 'erase() invalidates iterator', fix: 'it = v.erase(it)' }
-        ],
-        language: 'cpp'
-    },
-    {
-        title: "Find Maximum Bug",
-        description: "Find the maximum value in array",
-        buggyCode: `int findMax(const vector<int>& arr) {
-    int maxVal = 0;
-    for (size_t i = 0; i < arr.size(); i++) {
-        if (arr[i] >= maxVal) {
-            maxVal = arr[i];
-        }
-    }
-    return maxVal;
-}`,
-        correctCode: `int findMax(const vector<int>& arr) {
-    if (arr.empty()) throw runtime_error("Empty array");
-    int maxVal = arr[0];
-    for (size_t i = 1; i < arr.size(); i++) {
-        if (arr[i] > maxVal) {
-            maxVal = arr[i];
-        }
-    }
-    return maxVal;
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'Initializing to 0 fails for all-negative arrays', hint: 'What if all numbers are negative?', fix: 'maxVal = arr[0] after empty check' }
-        ],
-        language: 'cpp'
-    },
-    {
-        title: "String Comparison Bug",
-        description: "Correct C-string comparison",
-        buggyCode: `bool areEqual(const char* a, const char* b) {
-    if (a == b) {
-        return true;
-    }
-    return false;
-}`,
-        correctCode: `bool areEqual(const char* a, const char* b) {
-    if (a == nullptr || b == nullptr) {
-        return a == b;
-    }
-    return strcmp(a, b) == 0;
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: '== compares pointers, not string content', hint: 'Use strcmp for C-strings', fix: 'strcmp(a, b) == 0' }
-        ],
-        language: 'cpp'
-    }
-];
-
-// ============================================================================
-// GO EXAMPLES
-// ============================================================================
-const goSurgery: SurgeryExample[] = [
-    {
-        title: "Slice Append Bug",
-        description: "Understanding slice behavior",
-        buggyCode: `func appendToSlice(s []int, val int) {
-    s = append(s, val)
-}
-
-func main() {
-    nums := []int{1, 2, 3}
-    appendToSlice(nums, 4)
-    fmt.Println(nums)
-}`,
-        correctCode: `func appendToSlice(s []int, val int) []int {
-    return append(s, val)
-}
-
-func main() {
-    nums := []int{1, 2, 3}
-    nums = appendToSlice(nums, 4)
-    fmt.Println(nums)
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'Slice header is passed by value', hint: 'append creates new backing array', fix: 'Return the new slice' }
-        ],
-        language: 'go'
-    },
-    {
-        title: "Range Loop Variable Bug",
-        description: "Common goroutine closure bug",
-        buggyCode: `func startWorkers(ids []int) {
-    for _, id := range ids {
-        go func() {
-            fmt.Println(id)
-        }()
-    }
-}`,
-        correctCode: `func startWorkers(ids []int) {
-    for _, id := range ids {
-        go func(id int) {
-            fmt.Println(id)
-        }(id)
-    }
-}`,
-        bugs: [
-            { lineNumber: 3, bugType: 'logic', description: 'Closure captures loop variable by reference', hint: 'All goroutines see same id', fix: 'Pass id as function argument' }
-        ],
-        language: 'go'
-    },
-    {
-        title: "Error Handling Bug",
-        description: "Proper error checking",
-        buggyCode: `func readFile(path string) string {
-    data, _ := ioutil.ReadFile(path)
-    return string(data)
-}`,
-        correctCode: `func readFile(path string) (string, error) {
-    data, err := ioutil.ReadFile(path)
-    if err != nil {
-        return "", err
-    }
-    return string(data), nil
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'missing-check', description: 'Error is ignored with blank identifier', hint: 'Always check errors in Go', fix: 'Handle the error' }
-        ],
-        language: 'go'
-    },
-    {
-        title: "Nil Map Bug",
-        description: "Map initialization before use",
-        buggyCode: `func countWords(words []string) map[string]int {
-    var counts map[string]int
-    for _, word := range words {
-        counts[word]++
-    }
-    return counts
-}`,
-        correctCode: `func countWords(words []string) map[string]int {
-    counts := make(map[string]int)
-    for _, word := range words {
-        counts[word]++
-    }
-    return counts
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'nil map causes panic on write', hint: 'Need to initialize map', fix: 'make(map[string]int)' }
-        ],
-        language: 'go'
-    },
-    {
-        title: "Defer Order Bug",
-        description: "Understanding defer execution order",
-        buggyCode: `func writeFile(path string, data []byte) error {
-    f, err := os.Create(path)
-    if err != nil {
-        return err
-    }
-    f.Write(data)
-    defer f.Close()
-    return nil
-}`,
-        correctCode: `func writeFile(path string, data []byte) error {
-    f, err := os.Create(path)
-    if err != nil {
-        return err
-    }
-    defer f.Close()
-    _, err = f.Write(data)
-    return err
-}`,
-        bugs: [
-            { lineNumber: 7, bugType: 'logic', description: 'defer after Write means panic wont close file', hint: 'Place defer right after successful open', fix: 'Move defer before Write' }
-        ],
-        language: 'go'
-    }
-];
-
-// ============================================================================
-// RUST EXAMPLES
-// ============================================================================
-const rustSurgery: SurgeryExample[] = [
-    {
-        title: "Ownership Bug",
-        description: "Understanding ownership and borrowing",
-        buggyCode: `fn process(s: String) {
-    println!("{}", s);
-}
-
-fn main() {
-    let text = String::from("hello");
-    process(text);
-    println!("{}", text);
-}`,
-        correctCode: `fn process(s: &String) {
-    println!("{}", s);
-}
-
-fn main() {
-    let text = String::from("hello");
-    process(&text);
-    println!("{}", text);
-}`,
-        bugs: [
-            { lineNumber: 1, bugType: 'logic', description: 'Takes ownership, text is moved', hint: 'Use a reference to borrow instead', fix: 'fn process(s: &String)' }
-        ],
-        language: 'rust'
-    },
-    {
-        title: "Mutable Borrow Bug",
-        description: "Multiple mutable references",
-        buggyCode: `fn main() {
-    let mut s = String::from("hello");
-    let r1 = &mut s;
-    let r2 = &mut s;
-    println!("{} {}", r1, r2);
-}`,
-        correctCode: `fn main() {
-    let mut s = String::from("hello");
-    {
-        let r1 = &mut s;
-        println!("{}", r1);
-    }
-    let r2 = &mut s;
-    println!("{}", r2);
-}`,
-        bugs: [
-            { lineNumber: 4, bugType: 'logic', description: 'Cannot have two mutable references', hint: 'Only one mutable borrow at a time', fix: 'Use separate scopes' }
-        ],
-        language: 'rust'
-    },
-    {
-        title: "Option Unwrap Bug",
-        description: "Safe Option handling",
-        buggyCode: `fn find_user(id: u32) -> Option<String> {
-    if id == 1 {
-        Some(String::from("Alice"))
-    } else {
-        None
-    }
-}
-
-fn main() {
-    let name = find_user(2).unwrap();
-    println!("{}", name);
-}`,
-        correctCode: `fn find_user(id: u32) -> Option<String> {
-    if id == 1 {
-        Some(String::from("Alice"))
-    } else {
-        None
-    }
-}
-
-fn main() {
-    match find_user(2) {
-        Some(name) => println!("{}", name),
-        None => println!("User not found"),
-    }
-}`,
-        bugs: [
-            { lineNumber: 10, bugType: 'logic', description: 'unwrap() on None causes panic', hint: 'Use match or unwrap_or', fix: 'Use match expression' }
-        ],
-        language: 'rust'
-    },
-    {
-        title: "Result Error Handling",
-        description: "Proper Result handling",
-        buggyCode: `use std::fs::File;
-
-fn read_config() -> String {
-    let file = File::open("config.txt").unwrap();
-    let mut contents = String::new();
-    file.read_to_string(&mut contents).unwrap();
-    contents
-}`,
-        correctCode: `use std::fs::File;
-use std::io::Read;
-
-fn read_config() -> Result<String, std::io::Error> {
-    let mut file = File::open("config.txt")?;
-    let mut contents = String::new();
-    file.read_to_string(&mut contents)?;
-    Ok(contents)
-}`,
-        bugs: [
-            { lineNumber: 4, bugType: 'logic', description: 'unwrap() panics on error', hint: 'Use ? operator for error propagation', fix: 'Use ? and return Result' }
-        ],
-        language: 'rust'
-    },
-    {
-        title: "Vector Index Bug",
-        description: "Safe vector access",
-        buggyCode: `fn get_element(v: &Vec<i32>, index: usize) -> i32 {
-    v[index]
-}
-
-fn main() {
-    let nums = vec![1, 2, 3];
-    let val = get_element(&nums, 10);
-    println!("{}", val);
-}`,
-        correctCode: `fn get_element(v: &Vec<i32>, index: usize) -> Option<i32> {
-    v.get(index).copied()
-}
-
-fn main() {
-    let nums = vec![1, 2, 3];
-    match get_element(&nums, 10) {
-        Some(val) => println!("{}", val),
-        None => println!("Index out of bounds"),
-    }
-}`,
-        bugs: [
-            { lineNumber: 2, bugType: 'logic', description: 'Direct index access panics on out of bounds', hint: 'Use .get() for safe access', fix: 'v.get(index)' }
-        ],
-        language: 'rust'
-    }
-];
-
-// Export all surgery examples
 export const SURGERY_EXAMPLES: Record<string, SurgeryExample[]> = {
-    python: pythonSurgery,
-    javascript: javascriptSurgery,
-    typescript: typescriptSurgery,
-    java: javaSurgery,
-    cpp: cppSurgery,
-    go: goSurgery,
-    rust: rustSurgery
+    python: [
+        {
+            "title": "Binary Search",
+            "description": "A one-item search is skipped. Searching above the midpoint can hang.",
+            "language": "python",
+            "buggyCode": "def binary_search(arr, target):\n    left = 0\n    right = len(arr) - 1\n    while left < right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid\n        else:\n            right = mid - 1\n    return -1",
+            "correctCode": "def binary_search(arr, target):\n    left = 0\n    right = len(arr) - 1\n    while left <= right:\n        mid = (left + right) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            left = mid + 1\n        else:\n            right = mid - 1\n    return -1",
+            "bugs": [
+                {
+                    "lineNumber": 4,
+                    "description": "An inclusive interval still contains one element when its bounds meet.",
+                    "hint": "What should happen when the bounds meet?",
+                    "fix": "while left <= right:",
+                    "alternative": "while left >= right:"
+                },
+                {
+                    "lineNumber": 9,
+                    "description": "The midpoint was checked already. Exclude it from the next interval.",
+                    "hint": "Every step must shrink the interval.",
+                    "fix": "left = mid + 1",
+                    "alternative": "left = mid - 1"
+                }
+            ]
+        },
+        {
+            "title": "Find Maximum",
+            "description": "Negative inputs can return a value outside the array.",
+            "language": "python",
+            "buggyCode": "def find_max(arr):\n    if not arr:\n        return None\n    max_val = 0\n    for i in range(1, len(arr)):\n        if arr[i] > max_val:\n            max_val = arr[i]\n    return max_val",
+            "correctCode": "def find_max(arr):\n    if not arr:\n        return None\n    max_val = arr[0]\n    for i in range(1, len(arr)):\n        if arr[i] > max_val:\n            max_val = arr[i]\n    return max_val",
+            "bugs": [
+                {
+                    "lineNumber": 4,
+                    "description": "Seed the maximum with an actual element after checking for empty input.",
+                    "hint": "Try a single negative number.",
+                    "fix": "max_val = arr[0]",
+                    "alternative": "max_val = 1"
+                }
+            ]
+        },
+        {
+            "title": "Sum Nested Array",
+            "description": "Nested numbers reduce the sum.",
+            "language": "python",
+            "buggyCode": "def sum_nested(arr):\n    total = 0\n    for item in arr:\n        if isinstance(item, list):\n            total -= sum_nested(item)\n        else:\n            total += item\n    return total",
+            "correctCode": "def sum_nested(arr):\n    total = 0\n    for item in arr:\n        if isinstance(item, list):\n            total += sum_nested(item)\n        else:\n            total += item\n    return total",
+            "bugs": [
+                {
+                    "lineNumber": 5,
+                    "description": "Add each recursive subtotal to the running total.",
+                    "hint": "Trace a list inside another list.",
+                    "fix": "total += sum_nested(item)",
+                    "alternative": "total *= sum_nested(item)"
+                }
+            ]
+        },
+        {
+            "title": "Factorial",
+            "description": "Factorial returns zero for positive inputs. The last factor is missing.",
+            "language": "python",
+            "buggyCode": "def factorial(n):\n    result = 0\n    for i in range(1, n):\n        result *= i\n    return result",
+            "correctCode": "def factorial(n):\n    result = 1\n    for i in range(1, n + 1):\n        result *= i\n    return result",
+            "bugs": [
+                {
+                    "lineNumber": 2,
+                    "description": "The multiplicative identity is one.",
+                    "hint": "Which number leaves multiplication unchanged?",
+                    "fix": "result = 1",
+                    "alternative": "result = -1"
+                },
+                {
+                    "lineNumber": 3,
+                    "description": "The product must include n.",
+                    "hint": "Trace the loop for n = 2.",
+                    "fix": "for i in range(1, n + 1):",
+                    "alternative": "for i in range(1, n - 1):"
+                }
+            ]
+        },
+        {
+            "title": "Reverse String",
+            "description": "The input comes back unchanged.",
+            "language": "python",
+            "buggyCode": "def reverse_string(s):\n    result = \"\"\n    for i in range(len(s)):\n        result = s[i] + result\n    return s",
+            "correctCode": "def reverse_string(s):\n    result = \"\"\n    for i in range(len(s)):\n        result = s[i] + result\n    return result",
+            "bugs": [
+                {
+                    "lineNumber": 5,
+                    "description": "Return the accumulator after prepending each character.",
+                    "hint": "Where did the loop store its work?",
+                    "fix": "return result",
+                    "alternative": "return s[0]"
+                }
+            ]
+        },
+    ],
+    javascript: [
+        {
+            "title": "Binary Search",
+            "description": "A one-item search is skipped. Searching above the midpoint can hang.",
+            "language": "javascript",
+            "buggyCode": "function binarySearch(arr, target) {\n    let left = 0;\n    let right = arr.length - 1;\n    while (left < right) {\n        const mid = Math.floor((left + right) / 2);\n        if (arr[mid] === target) return mid;\n        if (arr[mid] < target) left = mid;\n        else right = mid - 1;\n    }\n    return -1;\n}",
+            "correctCode": "function binarySearch(arr, target) {\n    let left = 0;\n    let right = arr.length - 1;\n    while (left <= right) {\n        const mid = Math.floor((left + right) / 2);\n        if (arr[mid] === target) return mid;\n        if (arr[mid] < target) left = mid + 1;\n        else right = mid - 1;\n    }\n    return -1;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 4,
+                    "description": "An inclusive interval still contains one element when its bounds meet.",
+                    "hint": "What should happen when the bounds meet?",
+                    "fix": "while (left <= right) {",
+                    "alternative": "while (left >= right) {"
+                },
+                {
+                    "lineNumber": 7,
+                    "description": "The midpoint was checked already. Exclude it from the next interval.",
+                    "hint": "Every step must shrink the interval.",
+                    "fix": "if (arr[mid] < target) left = mid + 1;",
+                    "alternative": "if (arr[mid] < target) left = mid - 1;"
+                }
+            ]
+        },
+        {
+            "title": "Find Maximum",
+            "description": "Negative inputs can return a value outside the array.",
+            "language": "javascript",
+            "buggyCode": "function findMax(arr) {\n    if (arr.length === 0) return undefined;\n    let max = 0;\n    for (let i = 1; i < arr.length; i++) {\n        if (arr[i] > max) {\n            max = arr[i];\n        }\n    }\n    return max;\n}",
+            "correctCode": "function findMax(arr) {\n    if (arr.length === 0) return undefined;\n    let max = arr[0];\n    for (let i = 1; i < arr.length; i++) {\n        if (arr[i] > max) {\n            max = arr[i];\n        }\n    }\n    return max;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 3,
+                    "description": "Seed the maximum with an actual element after checking for empty input.",
+                    "hint": "Try a single negative number.",
+                    "fix": "let max = arr[0];",
+                    "alternative": "let max = 1;"
+                }
+            ]
+        },
+        {
+            "title": "Sum Nested Array",
+            "description": "Nested numbers reduce the sum.",
+            "language": "javascript",
+            "buggyCode": "function sumNested(arr) {\n    let total = 0;\n    for (const item of arr) {\n        if (Array.isArray(item)) {\n            total -= sumNested(item);\n        } else {\n            total += item;\n        }\n    }\n    return total;\n}",
+            "correctCode": "function sumNested(arr) {\n    let total = 0;\n    for (const item of arr) {\n        if (Array.isArray(item)) {\n            total += sumNested(item);\n        } else {\n            total += item;\n        }\n    }\n    return total;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 5,
+                    "description": "Add each recursive subtotal to the running total.",
+                    "hint": "Trace a list inside another list.",
+                    "fix": "total += sumNested(item);",
+                    "alternative": "total *= sumNested(item);"
+                }
+            ]
+        },
+        {
+            "title": "Factorial",
+            "description": "Factorial returns zero for positive inputs. The last factor is missing.",
+            "language": "javascript",
+            "buggyCode": "function factorial(n) {\n    let result = 0;\n    for (let i = 1; i < n; i++) {\n        result *= i;\n    }\n    return result;\n}",
+            "correctCode": "function factorial(n) {\n    let result = 1;\n    for (let i = 1; i <= n; i++) {\n        result *= i;\n    }\n    return result;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 2,
+                    "description": "The multiplicative identity is one.",
+                    "hint": "Which number leaves multiplication unchanged?",
+                    "fix": "let result = 1;",
+                    "alternative": "let result = -1;"
+                },
+                {
+                    "lineNumber": 3,
+                    "description": "The product must include n.",
+                    "hint": "Trace the loop for n = 2.",
+                    "fix": "for (let i = 1; i <= n; i++) {",
+                    "alternative": "for (let i = 1; i >= n; i++) {"
+                }
+            ]
+        },
+        {
+            "title": "Async Fetch",
+            "description": "Successful requests still fail.",
+            "language": "javascript",
+            "buggyCode": "async function fetchData(url) {\n    const response = fetch(url);\n    if (response.ok) {\n        return await response.json();\n    }\n    throw new Error('Failed');\n}",
+            "correctCode": "async function fetchData(url) {\n    const response = await fetch(url);\n    if (response.ok) {\n        return await response.json();\n    }\n    throw new Error('Failed');\n}",
+            "bugs": [
+                {
+                    "lineNumber": 2,
+                    "description": "Resolve the promise before checking the response status.",
+                    "hint": "What does fetch return immediately?",
+                    "fix": "const response = await fetch(url);",
+                    "alternative": "const response = await JSON.parse(url);"
+                }
+            ]
+        },
+    ],
+    typescript: [
+        {
+            "title": "Binary Search",
+            "description": "A one-item search is skipped. Searching above the midpoint can hang.",
+            "language": "typescript",
+            "buggyCode": "function binarySearch(arr: number[], target: number): number {\n    let left = 0;\n    let right = arr.length - 1;\n    while (left < right) {\n        const mid = Math.floor((left + right) / 2);\n        if (arr[mid] === target) return mid;\n        if (arr[mid] < target) left = mid;\n        else right = mid - 1;\n    }\n    return -1;\n}",
+            "correctCode": "function binarySearch(arr: number[], target: number): number {\n    let left = 0;\n    let right = arr.length - 1;\n    while (left <= right) {\n        const mid = Math.floor((left + right) / 2);\n        if (arr[mid] === target) return mid;\n        if (arr[mid] < target) left = mid + 1;\n        else right = mid - 1;\n    }\n    return -1;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 4,
+                    "description": "An inclusive interval still contains one element when its bounds meet.",
+                    "hint": "What should happen when the bounds meet?",
+                    "fix": "while (left <= right) {",
+                    "alternative": "while (left >= right) {"
+                },
+                {
+                    "lineNumber": 7,
+                    "description": "The midpoint was checked already. Exclude it from the next interval.",
+                    "hint": "Every step must shrink the interval.",
+                    "fix": "if (arr[mid] < target) left = mid + 1;",
+                    "alternative": "if (arr[mid] < target) left = mid - 1;"
+                }
+            ]
+        },
+        {
+            "title": "Type Guard",
+            "description": "The union fails type checking.",
+            "language": "typescript",
+            "buggyCode": "interface User { name: string; age: number; }\ninterface Admin { name: string; role: string; }\n\nfunction greet(person: User | Admin): string {\n    if (person.role) {\n        return `Admin ${person.name}`;\n    }\n    return `User ${person.name}`;\n}",
+            "correctCode": "interface User { name: string; age: number; }\ninterface Admin { name: string; role: string; }\n\nfunction greet(person: User | Admin): string {\n    if ('role' in person) {\n        return `Admin ${person.name}`;\n    }\n    return `User ${person.name}`;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 5,
+                    "description": "The in operator narrows the union before property access.",
+                    "hint": "Which property only exists on Admin?",
+                    "fix": "if ('role' in person) {",
+                    "alternative": "if (person.age) {"
+                }
+            ]
+        },
+        {
+            "title": "Optional Chaining",
+            "description": "Missing settings cause an exception.",
+            "language": "typescript",
+            "buggyCode": "interface Config {\n    settings?: { theme?: string };\n}\n\nfunction getTheme(config: Config): string {\n    return config.settings.theme ?? 'dark';\n}",
+            "correctCode": "interface Config {\n    settings?: { theme?: string };\n}\n\nfunction getTheme(config: Config): string {\n    return config.settings?.theme ?? 'dark';\n}",
+            "bugs": [
+                {
+                    "lineNumber": 6,
+                    "description": "Optional chaining short-circuits before reading theme.",
+                    "hint": "A non-null assertion has no runtime guard.",
+                    "fix": "return config.settings?.theme ?? 'dark';",
+                    "alternative": "return config.settings!.theme ?? 'dark';"
+                }
+            ]
+        },
+        {
+            "title": "Generic Function",
+            "description": "Strict mode rejects an empty input.",
+            "language": "typescript",
+            "buggyCode": "function getFirst<T>(arr: T[]): T {\n    if (arr.length === 0) return undefined;\n    return arr[0];\n}\n\nconst result = getFirst([]);",
+            "correctCode": "function getFirst<T>(arr: T[]): T | undefined {\n    if (arr.length === 0) return undefined;\n    return arr[0];\n}\n\nconst result = getFirst([]);",
+            "bugs": [
+                {
+                    "lineNumber": 1,
+                    "description": "The return type must include undefined.",
+                    "hint": "Read both return statements.",
+                    "fix": "function getFirst<T>(arr: T[]): T | undefined {",
+                    "alternative": "function getFirst<T>(arr: T[]): T[] {"
+                }
+            ]
+        },
+        {
+            "title": "Async/Await Type",
+            "description": "The response has no json method.",
+            "language": "typescript",
+            "buggyCode": "async function fetchUser(id: number): Promise<User> {\n    const response = fetch(`/api/users/${id}`);\n    const data = await response.json();\n    return data;\n}",
+            "correctCode": "async function fetchUser(id: number): Promise<User> {\n    const response = await fetch(`/api/users/${id}`);\n    const data = await response.json();\n    return data;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 2,
+                    "description": "Await fetch to get the Response.",
+                    "hint": "Check the type before reading the body.",
+                    "fix": "const response = await fetch(`/api/users/${id}`);",
+                    "alternative": "const response = await JSON.parse(`/api/users/${id}`);"
+                }
+            ]
+        },
+    ],
+    java: [
+        {
+            "title": "Binary Search",
+            "description": "A one-item search is skipped. Searching above the midpoint can hang.",
+            "language": "java",
+            "buggyCode": "public int binarySearch(int[] arr, int target) {\n    int left = 0;\n    int right = arr.length - 1;\n    while (left < right) {\n        int mid = left + (right - left) / 2;\n        if (arr[mid] == target) return mid;\n        if (arr[mid] < target) left = mid;\n        else right = mid - 1;\n    }\n    return -1;\n}",
+            "correctCode": "public int binarySearch(int[] arr, int target) {\n    int left = 0;\n    int right = arr.length - 1;\n    while (left <= right) {\n        int mid = left + (right - left) / 2;\n        if (arr[mid] == target) return mid;\n        if (arr[mid] < target) left = mid + 1;\n        else right = mid - 1;\n    }\n    return -1;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 4,
+                    "description": "An inclusive interval still contains one element when its bounds meet.",
+                    "hint": "What should happen when the bounds meet?",
+                    "fix": "while (left <= right) {",
+                    "alternative": "while (left >= right) {"
+                },
+                {
+                    "lineNumber": 7,
+                    "description": "The midpoint was checked already. Exclude it from the next interval.",
+                    "hint": "Every step must shrink the interval.",
+                    "fix": "if (arr[mid] < target) left = mid + 1;",
+                    "alternative": "if (arr[mid] < target) left = mid - 1;"
+                }
+            ]
+        },
+        {
+            "title": "Find Maximum",
+            "description": "Negative inputs can return a value outside the array.",
+            "language": "java",
+            "buggyCode": "public int findMax(int[] arr) {\n    if (arr.length == 0) throw new IllegalArgumentException();\n    int max = 0;\n    for (int i = 1; i < arr.length; i++) {\n        if (arr[i] > max) {\n            max = arr[i];\n        }\n    }\n    return max;\n}",
+            "correctCode": "public int findMax(int[] arr) {\n    if (arr.length == 0) throw new IllegalArgumentException();\n    int max = arr[0];\n    for (int i = 1; i < arr.length; i++) {\n        if (arr[i] > max) {\n            max = arr[i];\n        }\n    }\n    return max;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 3,
+                    "description": "Seed the maximum with an actual element after checking for empty input.",
+                    "hint": "Try a single negative number.",
+                    "fix": "int max = arr[0];",
+                    "alternative": "int max = 1;"
+                }
+            ]
+        },
+        {
+            "title": "String Equals",
+            "description": "Separate strings with identical content fail.",
+            "language": "java",
+            "buggyCode": "public boolean areEqual(String a, String b) {\n    if (a == null || b == null) {\n        return a == b;\n    }\n    return a == b;\n}",
+            "correctCode": "public boolean areEqual(String a, String b) {\n    if (a == null || b == null) {\n        return a == b;\n    }\n    return a.equals(b);\n}",
+            "bugs": [
+                {
+                    "lineNumber": 5,
+                    "description": "equals checks text content.",
+                    "hint": "Compare values, not identities.",
+                    "fix": "return a.equals(b);",
+                    "alternative": "return a != b;"
+                }
+            ]
+        },
+        {
+            "title": "ArrayList Remove",
+            "description": "Removing even items throws on the first pass.",
+            "language": "java",
+            "buggyCode": "public void removeEvens(ArrayList<Integer> list) {\n    for (int i = list.size(); i >= 0; i--) {\n        if (list.get(i) % 2 == 0) {\n            list.remove(i);\n        }\n    }\n}",
+            "correctCode": "public void removeEvens(ArrayList<Integer> list) {\n    for (int i = list.size() - 1; i >= 0; i--) {\n        if (list.get(i) % 2 == 0) {\n            list.remove(i);\n        }\n    }\n}",
+            "bugs": [
+                {
+                    "lineNumber": 2,
+                    "description": "The final item is at size minus one.",
+                    "hint": "Check the last valid index.",
+                    "fix": "for (int i = list.size() - 1; i >= 0; i--) {",
+                    "alternative": "for (int i = list.size() + 1; i >= 0; i--) {"
+                }
+            ]
+        },
+        {
+            "title": "Factorial Integer Overflow",
+            "description": "Factorial returns zero for positive inputs. The last factor is missing.",
+            "language": "java",
+            "buggyCode": "public long factorial(int n) {\n    long result = 0;\n    for (int i = 1; i < n; i++) {\n        result *= i;\n    }\n    return result;\n}",
+            "correctCode": "public long factorial(int n) {\n    long result = 1;\n    for (int i = 1; i <= n; i++) {\n        result *= i;\n    }\n    return result;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 2,
+                    "description": "The multiplicative identity is one.",
+                    "hint": "Which number leaves multiplication unchanged?",
+                    "fix": "long result = 1;",
+                    "alternative": "long result = -1;"
+                },
+                {
+                    "lineNumber": 3,
+                    "description": "The product must include n.",
+                    "hint": "Trace the loop for n = 2.",
+                    "fix": "for (int i = 1; i <= n; i++) {",
+                    "alternative": "for (int i = 1; i >= n; i++) {"
+                }
+            ]
+        },
+    ],
+    cpp: [
+        {
+            "title": "Binary Search",
+            "description": "A one-item search is skipped. Searching above the midpoint can hang.",
+            "language": "cpp",
+            "buggyCode": "int binarySearch(vector<int>& arr, int target) {\n    int left = 0;\n    int right = static_cast<int>(arr.size()) - 1;\n    while (left < right) {\n        int mid = left + (right - left) / 2;\n        if (arr[mid] == target) return mid;\n        if (arr[mid] < target) left = mid;\n        else right = mid - 1;\n    }\n    return -1;\n}",
+            "correctCode": "int binarySearch(vector<int>& arr, int target) {\n    int left = 0;\n    int right = static_cast<int>(arr.size()) - 1;\n    while (left <= right) {\n        int mid = left + (right - left) / 2;\n        if (arr[mid] == target) return mid;\n        if (arr[mid] < target) left = mid + 1;\n        else right = mid - 1;\n    }\n    return -1;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 4,
+                    "description": "An inclusive interval still contains one element when its bounds meet.",
+                    "hint": "What should happen when the bounds meet?",
+                    "fix": "while (left <= right) {",
+                    "alternative": "while (left >= right) {"
+                },
+                {
+                    "lineNumber": 7,
+                    "description": "The midpoint was checked already. Exclude it from the next interval.",
+                    "hint": "Every step must shrink the interval.",
+                    "fix": "if (arr[mid] < target) left = mid + 1;",
+                    "alternative": "if (arr[mid] < target) left = mid - 1;"
+                }
+            ]
+        },
+        {
+            "title": "Memory Leak",
+            "description": "Early return leaks the allocation.",
+            "language": "cpp",
+            "buggyCode": "void processData() {\n    int* arr = new int[100];\n    if (someCondition()) {\n        return;\n    }\n}",
+            "correctCode": "void processData() {\n    unique_ptr<int[]> arr = make_unique<int[]>(100);\n    if (someCondition()) {\n        return;\n    }\n}",
+            "bugs": [
+                {
+                    "lineNumber": 2,
+                    "description": "A smart pointer releases the array when leaving scope.",
+                    "hint": "Which type owns the buffer?",
+                    "fix": "unique_ptr<int[]> arr = make_unique<int[]>(100);",
+                    "alternative": "auto arr = new int[100];"
+                }
+            ]
+        },
+        {
+            "title": "Iterator Invalidation",
+            "description": "Removing adjacent values fails.",
+            "language": "cpp",
+            "buggyCode": "void removeEvens(vector<int>& v) {\n    for (auto it = v.begin(); it != v.end(); ) {\n        if (*it % 2 == 0) {\n            v.erase(it);\n        } else {\n            ++it;\n        }\n    }\n}",
+            "correctCode": "void removeEvens(vector<int>& v) {\n    for (auto it = v.begin(); it != v.end(); ) {\n        if (*it % 2 == 0) {\n            it = v.erase(it);\n        } else {\n            ++it;\n        }\n    }\n}",
+            "bugs": [
+                {
+                    "lineNumber": 4,
+                    "description": "Continue with the iterator returned by erase.",
+                    "hint": "Erasing invalidates an iterator.",
+                    "fix": "it = v.erase(it);",
+                    "alternative": "++it;"
+                }
+            ]
+        },
+        {
+            "title": "Find Maximum",
+            "description": "Negative inputs can return a value outside the array.",
+            "language": "cpp",
+            "buggyCode": "int findMax(const vector<int>& arr) {\n    if (arr.empty()) throw runtime_error(\"Empty array\");\n    int maxVal = 0;\n    for (size_t i = 1; i < arr.size(); i++) {\n        if (arr[i] > maxVal) {\n            maxVal = arr[i];\n        }\n    }\n    return maxVal;\n}",
+            "correctCode": "int findMax(const vector<int>& arr) {\n    if (arr.empty()) throw runtime_error(\"Empty array\");\n    int maxVal = arr[0];\n    for (size_t i = 1; i < arr.size(); i++) {\n        if (arr[i] > maxVal) {\n            maxVal = arr[i];\n        }\n    }\n    return maxVal;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 3,
+                    "description": "Seed the maximum with an actual element after checking for empty input.",
+                    "hint": "Try a single negative number.",
+                    "fix": "int maxVal = arr[0];",
+                    "alternative": "int maxVal = 1;"
+                }
+            ]
+        },
+        {
+            "title": "String Comparison",
+            "description": "Identical text in different buffers compares unequal.",
+            "language": "cpp",
+            "buggyCode": "bool areEqual(const char* a, const char* b) {\n    if (a == nullptr || b == nullptr) {\n        return a == b;\n    }\n    return a == b;\n}",
+            "correctCode": "bool areEqual(const char* a, const char* b) {\n    if (a == nullptr || b == nullptr) {\n        return a == b;\n    }\n    return strcmp(a, b) == 0;\n}",
+            "bugs": [
+                {
+                    "lineNumber": 5,
+                    "description": "strcmp returns zero for equal strings.",
+                    "hint": "Compare the contents.",
+                    "fix": "return strcmp(a, b) == 0;",
+                    "alternative": "return strcmp(a, b) != 0;"
+                }
+            ]
+        },
+    ],
+    go: [
+        {
+            "title": "Slice Append",
+            "description": "The printed slice is too short.",
+            "language": "go",
+            "buggyCode": "func appendToSlice(s []int, val int) []int {\n    return append(s, val)\n}\n\nfunc main() {\n    nums := []int{1, 2, 3}\n    appendToSlice(nums, 4)\n    fmt.Println(nums)\n}",
+            "correctCode": "func appendToSlice(s []int, val int) []int {\n    return append(s, val)\n}\n\nfunc main() {\n    nums := []int{1, 2, 3}\n    nums = appendToSlice(nums, 4)\n    fmt.Println(nums)\n}",
+            "bugs": [
+                {
+                    "lineNumber": 7,
+                    "description": "Append returns an updated slice header.",
+                    "hint": "Look at the return value.",
+                    "fix": "nums = appendToSlice(nums, 4)",
+                    "alternative": "_ = appendToSlice(nums, 4)"
+                }
+            ]
+        },
+        {
+            "title": "Range Loop Variable",
+            "description": "All workers log the same ID.",
+            "language": "go",
+            "buggyCode": "func startWorkers(ids []int) {\n    for _, id := range ids {\n        go func(id int) {\n            fmt.Println(id)\n        }(0)\n    }\n}",
+            "correctCode": "func startWorkers(ids []int) {\n    for _, id := range ids {\n        go func(id int) {\n            fmt.Println(id)\n        }(id)\n    }\n}",
+            "bugs": [
+                {
+                    "lineNumber": 5,
+                    "description": "Pass the current ID to the worker.",
+                    "hint": "Check the argument passed to each goroutine.",
+                    "fix": "}(id)",
+                    "alternative": "}(-1)"
+                }
+            ]
+        },
+        {
+            "title": "Error Handling",
+            "description": "Read failures are silently ignored.",
+            "language": "go",
+            "buggyCode": "func readFile(path string) (string, error) {\n    data, err := ioutil.ReadFile(path)\n    if err == nil {\n        return \"\", err\n    }\n    return string(data), nil\n}",
+            "correctCode": "func readFile(path string) (string, error) {\n    data, err := ioutil.ReadFile(path)\n    if err != nil {\n        return \"\", err\n    }\n    return string(data), nil\n}",
+            "bugs": [
+                {
+                    "lineNumber": 3,
+                    "description": "A non-nil error must reach the caller.",
+                    "hint": "When does Go report an error?",
+                    "fix": "if err != nil {",
+                    "alternative": "if false {"
+                }
+            ]
+        },
+        {
+            "title": "Nil Map",
+            "description": "The first word causes a panic.",
+            "language": "go",
+            "buggyCode": "func countWords(words []string) map[string]int {\n    var counts map[string]int\n    for _, word := range words {\n        counts[word]++\n    }\n    return counts\n}",
+            "correctCode": "func countWords(words []string) map[string]int {\n    counts := make(map[string]int)\n    for _, word := range words {\n        counts[word]++\n    }\n    return counts\n}",
+            "bugs": [
+                {
+                    "lineNumber": 2,
+                    "description": "Allocate a writable map before counting.",
+                    "hint": "Can a nil map receive a write?",
+                    "fix": "counts := make(map[string]int)",
+                    "alternative": "counts := (map[string]int)(nil)"
+                }
+            ]
+        },
+        {
+            "title": "Defer Order",
+            "description": "Writing fails on a closed file.",
+            "language": "go",
+            "buggyCode": "func writeFile(path string, data []byte) error {\n    f, err := os.Create(path)\n    if err != nil {\n        return err\n    }\n    f.Close()\n    _, err = f.Write(data)\n    return err\n}",
+            "correctCode": "func writeFile(path string, data []byte) error {\n    f, err := os.Create(path)\n    if err != nil {\n        return err\n    }\n    defer f.Close()\n    _, err = f.Write(data)\n    return err\n}",
+            "bugs": [
+                {
+                    "lineNumber": 6,
+                    "description": "Defer keeps the file open until the function exits.",
+                    "hint": "Inspect resource lifetime.",
+                    "fix": "defer f.Close()",
+                    "alternative": "_ = f.Close()"
+                }
+            ]
+        },
+    ],
+    rust: [
+        {
+            "title": "Ownership",
+            "description": "The call fails type checking.",
+            "language": "rust",
+            "buggyCode": "fn process(s: &String) {\n    println!(\"{}\", s);\n}\n\nfn main() {\n    let text = String::from(\"hello\");\n    process(text);\n    println!(\"{}\", text);\n}",
+            "correctCode": "fn process(s: &String) {\n    println!(\"{}\", s);\n}\n\nfn main() {\n    let text = String::from(\"hello\");\n    process(&text);\n    println!(\"{}\", text);\n}",
+            "bugs": [
+                {
+                    "lineNumber": 7,
+                    "description": "Borrow text so the caller can still print it.",
+                    "hint": "The function takes a reference.",
+                    "fix": "process(&text);",
+                    "alternative": "process(*text);"
+                }
+            ]
+        },
+        {
+            "title": "Mutable Borrow",
+            "description": "A mutable borrow is rejected.",
+            "language": "rust",
+            "buggyCode": "fn main() {\n    let s = String::from(\"hello\");\n    {\n        let r1 = &mut s;\n        println!(\"{}\", r1);\n    }\n    let r2 = &mut s;\n    println!(\"{}\", r2);\n}",
+            "correctCode": "fn main() {\n    let mut s = String::from(\"hello\");\n    {\n        let r1 = &mut s;\n        println!(\"{}\", r1);\n    }\n    let r2 = &mut s;\n    println!(\"{}\", r2);\n}",
+            "bugs": [
+                {
+                    "lineNumber": 2,
+                    "description": "The binding needs mut to allow mutable references.",
+                    "hint": "Look at the original binding.",
+                    "fix": "let mut s = String::from(\"hello\");",
+                    "alternative": "const s = String::from(\"hello\");"
+                }
+            ]
+        },
+        {
+            "title": "Option Unwrap",
+            "description": "A missing user appears to exist.",
+            "language": "rust",
+            "buggyCode": "fn find_user(id: u32) -> Option<String> {\n    if id == 1 {\n        Some(String::from(\"Alice\"))\n    } else {\n        Some(String::new())\n    }\n}\n\nfn main() {\n    match find_user(2) {\n        Some(name) => println!(\"{}\", name),\n        None => println!(\"User not found\"),\n    }\n}",
+            "correctCode": "fn find_user(id: u32) -> Option<String> {\n    if id == 1 {\n        Some(String::from(\"Alice\"))\n    } else {\n        None\n    }\n}\n\nfn main() {\n    match find_user(2) {\n        Some(name) => println!(\"{}\", name),\n        None => println!(\"User not found\"),\n    }\n}",
+            "bugs": [
+                {
+                    "lineNumber": 5,
+                    "description": "None distinguishes a failed lookup from an empty name.",
+                    "hint": "Which variant signals absence?",
+                    "fix": "None",
+                    "alternative": "Some(id.to_string())"
+                }
+            ]
+        },
+        {
+            "title": "Result Error Handling",
+            "description": "A missing file panics instead of returning an error.",
+            "language": "rust",
+            "buggyCode": "use std::fs::File;\nuse std::io::Read;\n\nfn read_config() -> Result<String, std::io::Error> {\n    let mut file = File::open(\"config.txt\").unwrap();\n    let mut contents = String::new();\n    file.read_to_string(&mut contents)?;\n    Ok(contents)\n}",
+            "correctCode": "use std::fs::File;\nuse std::io::Read;\n\nfn read_config() -> Result<String, std::io::Error> {\n    let mut file = File::open(\"config.txt\")?;\n    let mut contents = String::new();\n    file.read_to_string(&mut contents)?;\n    Ok(contents)\n}",
+            "bugs": [
+                {
+                    "lineNumber": 5,
+                    "description": "The question mark returns early with Err.",
+                    "hint": "How can Result propagate an error?",
+                    "fix": "let mut file = File::open(\"config.txt\")?;",
+                    "alternative": "let mut file = File::open(\"config.txt\").expect(\"missing\");"
+                }
+            ]
+        },
+        {
+            "title": "Vector Index",
+            "description": "An invalid index causes a panic.",
+            "language": "rust",
+            "buggyCode": "fn get_element(v: &Vec<i32>, index: usize) -> Option<i32> {\n    Some(v[index])\n}\n\nfn main() {\n    let nums = vec![1, 2, 3];\n    match get_element(&nums, 10) {\n        Some(val) => println!(\"{}\", val),\n        None => println!(\"Index out of bounds\"),\n    }\n}",
+            "correctCode": "fn get_element(v: &Vec<i32>, index: usize) -> Option<i32> {\n    v.get(index).copied()\n}\n\nfn main() {\n    let nums = vec![1, 2, 3];\n    match get_element(&nums, 10) {\n        Some(val) => println!(\"{}\", val),\n        None => println!(\"Index out of bounds\"),\n    }\n}",
+            "bugs": [
+                {
+                    "lineNumber": 2,
+                    "description": "get returns None safely and copied produces an owned value.",
+                    "hint": "Keep the Option intact.",
+                    "fix": "v.get(index).copied()",
+                    "alternative": "Some(*v.get(index).unwrap())"
+                }
+            ]
+        },
+    ],
 };
-
-export function getRandomSurgeryExample(language: string): SurgeryExample {
-    const examples = SURGERY_EXAMPLES[language] || SURGERY_EXAMPLES.python;
-    return examples[Math.floor(Math.random() * examples.length)];
-}
