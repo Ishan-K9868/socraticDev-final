@@ -1,191 +1,140 @@
-import { useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import CodeInputPanel from './CodeInputPanel';
+import ThemeToggle from '../../components/ThemeToggle';
 import CallGraphView from './CallGraphView';
 import ExecutionAnimator from './ExecutionAnimator';
+import CodeInputPanel from './CodeInputPanel';
+import { Icon } from './Icon';
+import { examples, recursion } from './examples';
 import { useCodeAnalysis } from './useCodeAnalysis';
-import ThemeToggle from '../../components/ThemeToggle';
+import { SUPPORTED_VISUALIZER_LANGUAGES as languages, type AnalysisMode, type LanguageId } from './types';
+import './visualizer.css';
 
-type ViewMode = 'graph' | 'execution';
+export default function CodeVisualizer() {
+    const [language, setLanguage] = useState<LanguageId>('python');
+    const [drafts, setDrafts] = useState(examples);
+    const [mode, setMode] = useState<AnalysisMode>('graph');
+    const [index, seek] = useState(0);
+    const [visit, setVisit] = useState(0);
+    const [selection, setSelection] = useState<{ id?: string; line?: number }>({});
+    const [full, setFull] = useState(false);
+    const { isAnalyzing, callGraph, executionTrace, error, analyze, reset } = useCodeAnalysis();
+    const code = drafts[language];
+    const config = languages.find(lang => lang.id === language)!;
+    const mapping = mode === 'graph';
+    const line = mapping ? selection.line : executionTrace?.steps[index]?.line;
+    const canRun = Boolean(config.runtime || mapping);
 
-function CodeVisualizer() {
-    const [code, setCode] = useState('');
-    const language = 'python';
-    const [viewMode, setViewMode] = useState<ViewMode>('graph');
+    useEffect(() => { void analyze('graph', 'python', examples.python); }, [analyze]);
 
-    const {
-        isAnalyzing,
-        callGraph,
-        executionTrace,
-        error,
-        analyzeCallGraph,
-        analyzeExecution,
-        reset
-    } = useCodeAnalysis();
-
-    const handleAnalyze = useCallback(async () => {
-        if (viewMode === 'graph') {
-            await analyzeCallGraph(code, language);
-        } else {
-            await analyzeExecution(code, language);
-        }
-    }, [code, language, viewMode, analyzeCallGraph, analyzeExecution]);
-
-    const handleCodeChange = (newCode: string) => {
-        setCode(newCode);
+    function changeCode(text: string) {
         reset();
-    };
+        setDrafts(prev => ({ ...prev, [language]: text }));
+        setSelection({});
+        seek(0);
+    }
+    function changeLanguage(next: LanguageId) {
+        reset();
+        setLanguage(next);
+        setSelection({});
+        seek(0);
+        const nextMode = languages.find(lang => lang.id === next)?.runtime ? mode : 'graph';
+        setMode(nextMode);
+        if (nextMode === 'graph' && drafts[next].trim()) void analyze('graph', next, drafts[next]);
+    }
+    function run() {
+        if (isAnalyzing || !canRun) return;
+        setSelection({});
+        seek(0);
+        void analyze(mode, language, code);
+    }
+    function load(sample: string) {
+        if (sample !== code && code !== examples[language] && code.trim() && !window.confirm('Replace the current snippet with this example?')) return;
+        changeCode(sample);
+        if (mapping) void analyze('graph', language, sample);
+    }
+    const action = mapping ? 'Map code' : 'Run trace';
 
-    const activeMeta = viewMode === 'graph' ? callGraph?.meta : executionTrace?.meta;
-
-    return (
-        <div className="h-screen bg-[color:var(--color-bg-primary)] flex flex-col relative overflow-hidden">
-            <div className="fixed inset-0 overflow-hidden pointer-events-none" style={{ zIndex: 0 }}>
-                <div className="absolute -top-24 -left-24 w-80 h-80 rounded-full bg-gradient-to-br from-primary-500/15 to-transparent blur-3xl" />
-                <div className="absolute top-1/3 -right-24 w-72 h-72 rounded-full bg-gradient-to-br from-secondary-500/15 to-transparent blur-3xl" />
-                <div className="absolute -bottom-24 left-1/3 w-80 h-80 rounded-full bg-gradient-to-br from-accent-500/12 to-transparent blur-3xl" />
-            </div>
-
-            <header className="relative z-20 border-b border-[color:var(--color-border)] backdrop-blur-xl bg-[color:var(--color-bg-primary)]/80">
-                <div className="max-w-[1800px] mx-auto px-6 py-4 flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                        <Link
-                            to="/app"
-                            className="text-[color:var(--color-text-muted)] hover:text-[color:var(--color-text-primary)] transition-colors"
-                        >
-                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                            </svg>
-                        </Link>
-                        <div>
-                            <h1 className="text-xl font-display font-bold flex items-center gap-2">
-                                <span className="text-primary-400">
-                                    <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35m1.85-4.15a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                    </svg>
-                                </span>
-                                Code Visualizer
-                            </h1>
-                            <p className="text-sm text-[color:var(--color-text-muted)]">
-                                Deterministic Python call graph and execution tracing
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-4">
-                        <div className="glass rounded-xl p-1">
-                            <button
-                                onClick={() => setViewMode('graph')}
-                                className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${viewMode === 'graph'
-                                        ? 'bg-primary-500 text-white'
-                                        : 'text-[color:var(--color-text-muted)] hover:text-[color:var(--color-text-primary)]'
-                                    }`}
-                            >
-                                <span className="flex items-center gap-2">
-                                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z" />
-                                    </svg>
-                                    Call Graph
-                                </span>
-                            </button>
-                            <button
-                                onClick={() => setViewMode('execution')}
-                                className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${viewMode === 'execution'
-                                        ? 'bg-primary-500 text-white'
-                                        : 'text-[color:var(--color-text-muted)] hover:text-[color:var(--color-text-primary)]'
-                                    }`}
-                            >
-                                <span className="flex items-center gap-2">
-                                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                    </svg>
-                                    Execution Trace
-                                </span>
-                            </button>
-                        </div>
-
-                        <ThemeToggle />
-                    </div>
+    return <main className="vz" data-cursor="hidden" data-full={full}>
+        <header>
+            <Link to="/app" aria-label="Back to dashboard"><Icon name="back" /></Link>
+            <h1>Code Visualizer</h1>
+            <nav aria-label="Analysis mode">
+                {(['graph', 'execution'] as const).map(view => <button key={view} aria-pressed={mode === view}
+                    onClick={() => {
+                        if (view === mode) return;
+                        reset(false);
+                        setMode(view);
+                        if (view === 'graph' && !callGraph && code.trim()) void analyze(view, language, code);
+                    }}>
+                    <Icon name={view === 'graph' ? 'graph' : 'trace'} />{view === 'graph' ? 'Call graph' : 'Execution trace'}
+                </button>)}
+            </nav>
+            <div className="vz-end"><Link to="/dojo">The Dojo <Icon name="arrow" /></Link><ThemeToggle /></div>
+        </header>
+        <div className="vz-panes">
+            <section className="vz-source" aria-label="Editor">
+                <div className="vz-bar vz-toolbar">
+                    <select aria-label="Language" value={language} onChange={e => changeLanguage(e.target.value as LanguageId)}>
+                        {languages.map(lang => <option value={lang.id} key={lang.id}>{lang.name}</option>)}
+                    </select>
+                    <select aria-label="Load example" value="" onChange={e => {
+                        if (e.target.value === 'checkout') load(examples[language]);
+                        if (e.target.value === 'blank') load('');
+                        if (e.target.value === 'recursion' && (language === 'python' || language === 'javascript' || language === 'typescript')) load(recursion(language));
+                    }}>
+                        <option disabled value="">Examples</option>
+                        <option value="checkout">Cart checkout</option>
+                        {config.runtime && <option value="recursion">Recursion</option>}
+                        <option value="blank">Blank file</option>
+                    </select>
+                    <span className="vz-push" />
+                    <button className="vz-primary" disabled={!isAnalyzing && (!code.trim() || !canRun)}
+                        onClick={isAnalyzing ? () => reset(false) : run} title="Ctrl / Cmd + Enter">
+                        <Icon name={isAnalyzing ? 'stop' : mapping ? 'graph' : 'play'} />{isAnalyzing ? 'Cancel' : action}
+                    </button>
                 </div>
-            </header>
-
-            <div className="relative z-20 border-b border-[color:var(--color-border)] bg-[color:var(--color-bg-secondary)]/70 px-6 py-2">
-                <div className="max-w-[1800px] mx-auto flex items-center justify-end">
-                    {isAnalyzing ? (
-                        <span className="px-3 py-1 rounded-full border border-primary-500/40 bg-primary-500/10 text-primary-300 text-xs font-medium">
-                            Analyzer running...
-                        </span>
-                    ) : activeMeta ? (
-                        <span
-                            className={`px-3 py-1 rounded-full border text-xs font-medium ${activeMeta.truncated
-                                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                                    : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                                }`}
-                            title={`Limits: max_steps ${activeMeta.limits.max_steps}, timeout ${activeMeta.limits.timeout_ms}ms`}
-                        >
-                            {activeMeta.engine} | {activeMeta.duration_ms}ms | {activeMeta.truncated ? 'truncated' : 'complete'}
-                        </span>
-                    ) : (
-                        <span className="px-3 py-1 rounded-full border border-[color:var(--color-border)] bg-[color:var(--color-bg-muted)] text-[color:var(--color-text-muted)] text-xs">
-                            No analysis run yet
-                        </span>
-                    )}
+                <CodeInputPanel code={code} language={language} onChange={changeCode} line={line} run={run}
+                    onLine={number => {
+                        if (!mapping && executionTrace) {
+                            const visits = executionTrace.steps.flatMap((s, i) => s.line === number ? [i] : []);
+                            if (visits.length) {
+                                seek(visits.find(i => i > index) ?? visits[0]);
+                                setVisit(v => v + 1);
+                            }
+                            return;
+                        }
+                        const node = callGraph?.nodes.find(n => n.line === number && n.id !== 'file');
+                        if (node) setSelection({ id: node.id, line: number });
+                    }} />
+            </section>
+            <section className="vz-results" aria-label="Visualization">
+                <div className="vz-bar vz-toolbar">
+                    <Icon name={mapping ? 'graph' : 'trace'} />
+                    <h2>{mapping ? 'Call graph' : 'Execution trace'}</h2>
+                    <span className="vz-push" />
+                    <small>{mapping ? 'Local parser' : config.runtime === 'CPython' ? 'Python server' : config.runtime ? 'Local runtime' : 'Graph only'}</small>
+                    <button aria-label={full ? 'Show editor' : 'Expand visualization'} onClick={() => setFull(!full)}><Icon name="expand" /></button>
                 </div>
-            </div>
-
-            {error && (
-                <div className="relative z-20 bg-red-500/10 border-b border-red-500/30 px-6 py-3">
-                    <div className="max-w-[1800px] mx-auto flex items-center gap-2 text-red-400">
-                        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span>{error}</span>
+                {isAnalyzing || error || !(mapping ? callGraph : executionTrace) ?
+                    <div className="vz-empty">
+                        <Icon name={mapping ? 'graph' : 'trace'} />
+                        {isAnalyzing ? <h2 role="status">{mapping ? 'Mapping calls…' : 'Recording execution…'}</h2>
+                            : error ? <><h2>Analysis stopped</h2><pre role="alert">{error}</pre></>
+                            : !canRun ? <><h2>{config.name} supports call graphs</h2>
+                                <p>Step through code in Python, JavaScript or TypeScript. Your {config.name} draft stays here when you switch.</p></>
+                            : <><h2>{mapping ? 'Map this snippet' : 'Step through your program'}</h2>
+                                <p>{mapping ? 'Parse functions and their connections locally without running code.'
+                                    : language === 'python' ? 'Run on the configured Python server. Use a self-contained snippet without secrets.'
+                                    : 'Runs locally in QuickJS. Use synchronous code without imports or browser APIs.'}
+                                    {language === 'typescript' && ' Types are stripped without type checking.'}</p></>}
+                        {!isAnalyzing && canRun && <button className="vz-primary" disabled={!code.trim()} onClick={run}>
+                            <Icon name={mapping ? 'graph' : 'play'} />{error ? 'Retry' : action}
+                        </button>}
                     </div>
-                </div>
-            )}
-
-            <div className="relative z-10 flex-1 min-h-0 p-4 md:p-6 overflow-hidden">
-                <div className="h-full rounded-2xl border border-[color:var(--color-border)] bg-[color:var(--color-bg-secondary)]/65 backdrop-blur-sm overflow-hidden flex min-h-0">
-                    <div className="w-1/2 border-r border-[color:var(--color-border)] flex flex-col min-h-0">
-                        <CodeInputPanel
-                            code={code}
-                            language={language}
-                            onCodeChange={handleCodeChange}
-                            onAnalyze={handleAnalyze}
-                            isAnalyzing={isAnalyzing}
-                        />
-                    </div>
-
-                    <div className="w-1/2 flex flex-col bg-[color:var(--color-bg-secondary)]/40 min-h-0">
-                        {viewMode === 'graph' ? (
-                            <CallGraphView graph={callGraph || { nodes: [], edges: [] }} />
-                        ) : (
-                            <ExecutionAnimator
-                                trace={executionTrace || { steps: [], finalOutput: '' }}
-                                code={code}
-                            />
-                        )}
-                    </div>
-                </div>
-            </div>
-
-            <footer className="relative z-20 border-t border-[color:var(--color-border)] bg-[color:var(--color-bg-primary)]/80 backdrop-blur-xl px-6 py-3">
-                <div className="max-w-[1800px] mx-auto flex items-center justify-between text-sm text-[color:var(--color-text-muted)]">
-                    <div className="flex items-center gap-4">
-                        <span>Server-side deterministic analyzer</span>
-                        <span>|</span>
-                        <span>Python-only v1</span>
-                    </div>
-                    <div>
-                        <Link to="/dojo" className="hover:text-primary-400 transition-colors">
-                            Practice in The Dojo -&gt;
-                        </Link>
-                    </div>
-                </div>
-            </footer>
+                    : mapping ? <CallGraphView graph={callGraph!} selected={selection.id} select={(id, line) => setSelection({ id, line })} />
+                    : <ExecutionAnimator visit={visit} trace={executionTrace!} index={index} seek={seek} code={code} />}
+            </section>
         </div>
-    );
+    </main>;
 }
-
-export default CodeVisualizer;

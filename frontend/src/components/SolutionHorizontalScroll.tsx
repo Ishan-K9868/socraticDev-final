@@ -269,8 +269,8 @@ function CodeVisualizerSection() {
                     </h2>
 
                     <p className="text-lg text-[color:var(--color-text-secondary)]">
-                        Paste any Python code and instantly see its call graph, execution trace,
-                        and function relationships. Debug visually, understand deeply.
+                        Explore call graphs in ten languages. Watch variables and the call stack
+                        change as you step through Python, JavaScript or TypeScript.
                     </p>
                 </motion.div>
 

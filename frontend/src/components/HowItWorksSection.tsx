@@ -86,7 +86,7 @@ const steps = [
     {
         number: '04',
         title: 'Visualize & Debug',
-        description: 'Open the Code Visualizer to see call graphs and execution traces for any Python code. Understand function relationships and trace variable flow visually.',
+        description: 'Explore call graphs in ten languages. Trace Python, JavaScript and TypeScript to see how each step changes your variables.',
         icon: (
             <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}

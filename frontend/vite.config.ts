@@ -4,6 +4,7 @@ import path from 'path';
 
 export default defineConfig({
     plugins: [react()],
+    worker: { format: 'es' },
     optimizeDeps: {
         include: [
             '@dagrejs/dagre', 'graphology', 'graphology-communities-louvain',

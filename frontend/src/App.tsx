@@ -10,7 +10,6 @@ import ColiseumPage from './pages/ColiseumPage';
 import CodeReviewPage from './pages/CodeReviewPage';
 import LearningPathPage from './pages/LearningPathPage';
 import { DojoPage } from './features/dojo';
-import { CodeVisualizer } from './features/visualizer';
 import { SRSDashboard, ReviewSession } from './features/srs';
 import { AnalyticsDashboard } from './features/analytics';
 import { GamificationHub } from './features/gamification';
@@ -38,6 +37,7 @@ import {
     SecurityPage
 } from './pages';
 
+const CodeVisualizer = lazy(() => import('./features/visualizer/CodeVisualizer'));
 const Arena = lazy(() => import('./features/arena/Arena'));
 
 function App() {
@@ -111,7 +111,7 @@ function App() {
                     <Route path="/learn" element={<LearningHub />} />
                     <Route path="/dojo" element={<DojoPage />} />
                     <Route path="/arena/:attempt?" element={<Suspense fallback={<Loader />}><Arena /></Suspense>} />
-                    <Route path="/visualizer" element={<CodeVisualizer />} />
+                    <Route path="/visualizer" element={<Suspense fallback={<Loader />}><CodeVisualizer /></Suspense>} />
                     <Route path="/srs" element={<SRSDashboard />} />
                     <Route path="/srs/review" element={<ReviewSession />} />
                     <Route path="/analytics" element={<AnalyticsDashboard />} />

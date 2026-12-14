@@ -87,7 +87,7 @@ const TOOLS: Tool[] = [
         id: 'visualizer',
         title: 'Visualizer',
         tagline: 'See Code Run',
-        description: 'Generate interactive call graphs. Step through execution frame by frame with live variable tracking.',
+        description: 'Map calls in ten languages. Step through Python, JavaScript and TypeScript with live variable tracking.',
         path: '/visualizer',
         accentColor: '#00D4AA',
         icon: <VisualizerIcon />,

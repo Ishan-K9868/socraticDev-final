@@ -5,10 +5,6 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 const MAX_RETRIES = 3;
 const RETRY_DELAY = 1000; // ms
 
-function trimTrailingSlash(url: string): string {
-  return url.replace(/\/+$/, '');
-}
-
 class APIClientError extends Error {
   status?: number;
   isNetworkError: boolean;
@@ -19,45 +15,6 @@ class APIClientError extends Error {
     this.status = status;
     this.isNetworkError = isNetworkError;
   }
-}
-
-function buildAnalyzerBaseCandidates(primaryBaseUrl: string): string[] {
-  const candidates: string[] = [];
-  const seen = new Set<string>();
-  const push = (value: string) => {
-    const normalized = trimTrailingSlash(value);
-    if (!normalized || seen.has(normalized)) return;
-    seen.add(normalized);
-    candidates.push(normalized);
-  };
-
-  push(primaryBaseUrl);
-  const primary = (() => {
-    try {
-      return new URL(primaryBaseUrl);
-    } catch {
-      return null;
-    }
-  })();
-
-  const protocol = primary?.protocol || (typeof window !== 'undefined' ? window.location.protocol : 'http:');
-  const trustedHosts = ['localhost', '127.0.0.1'];
-  const trustedPorts = ['8002', '8000'];
-  for (const host of trustedHosts) {
-    for (const port of trustedPorts) {
-      push(`${protocol}//${host}:${port}`);
-    }
-  }
-
-  return candidates;
-}
-
-function shouldTryNextAnalyzerCandidate(error: unknown): boolean {
-  if (error instanceof APIClientError) {
-    if (error.isNetworkError) return true;
-    return [404, 502, 503, 504].includes(error.status || 0);
-  }
-  return false;
 }
 
 // Types
@@ -209,7 +166,6 @@ export interface ContextResponse {
 class GraphRAGAPIClient {
   private client: AxiosInstance;
   private authToken: string | null = null;
-  private analyzerBaseOverride: string | null = null;
 
   constructor() {
     this.client = axios.create({
@@ -238,7 +194,10 @@ class GraphRAGAPIClient {
         const config = error.config as any;
         
         // Retry logic for network errors
-        if (!config || !config.retry) {
+        if (!config || axios.isCancel(error) || config.url === '/api/visualization/analyze') {
+          return Promise.reject(this.handleError(error));
+        }
+        if (!config.retry) {
           config.retry = 0;
         }
 
@@ -387,31 +346,10 @@ class GraphRAGAPIClient {
     return response.data;
   }
 
-  async analyzeVisualizer(request: VisualizerAnalyzeRequest): Promise<any> {
-    const candidates = buildAnalyzerBaseCandidates(API_BASE_URL);
-    const orderedCandidates = this.analyzerBaseOverride
-      ? [this.analyzerBaseOverride, ...candidates.filter((base) => base !== this.analyzerBaseOverride)]
-      : candidates;
-
-    let lastError: unknown = null;
-    for (const base of orderedCandidates) {
-      try {
-        const response = await this.client.post(`${base}/api/visualization/analyze`, request);
-        this.analyzerBaseOverride = base;
-        return response.data;
-      } catch (error) {
-        lastError = error;
-        if (shouldTryNextAnalyzerCandidate(error)) {
-          continue;
-        }
-        throw error;
-      }
-    }
-
-    if (lastError instanceof Error) {
-      throw new Error(`${lastError.message}. Tried analyzer endpoints: ${orderedCandidates.join(', ')}`);
-    }
-    throw new Error(`Analyzer request failed. Tried analyzer endpoints: ${orderedCandidates.join(', ')}`);
+  async analyzeVisualizer(request: VisualizerAnalyzeRequest, signal?: AbortSignal) {
+    // Never retry execution against alternate origins or replay code after a network failure.
+    const response = await this.client.post('/api/visualization/analyze', request, { signal, timeout: 12000 });
+    return response.data;
   }
 
   // Health check

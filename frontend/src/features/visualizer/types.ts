@@ -50,18 +50,21 @@ export interface AnalysisMeta {
     duration_ms: number;
 }
 
-export interface VisualizerState {
-    code: string;
-    language: string;
-    callGraph: CallGraph | null;
-    executionTrace: ExecutionTrace | null;
-    isAnalyzing: boolean;
-    currentStep: number;
-    isPlaying: boolean;
-    playSpeed: number;
-    error: string | null;
-}
-
 export const SUPPORTED_VISUALIZER_LANGUAGES = [
-    { id: 'python', name: 'Python', extension: 'py' },
-];
+    { id: 'python', name: 'Python', extension: 'py', runtime: 'CPython' },
+    { id: 'javascript', name: 'JavaScript', extension: 'js', runtime: 'QuickJS' },
+    { id: 'typescript', name: 'TypeScript', extension: 'ts', runtime: 'QuickJS' },
+    { id: 'java', name: 'Java', extension: 'java', runtime: null },
+    { id: 'c', name: 'C', extension: 'c', runtime: null },
+    { id: 'cpp', name: 'C++', extension: 'cpp', runtime: null },
+    { id: 'csharp', name: 'C#', extension: 'cs', runtime: null },
+    { id: 'go', name: 'Go', extension: 'go', runtime: null },
+    { id: 'rust', name: 'Rust', extension: 'rs', runtime: null },
+    { id: 'ruby', name: 'Ruby', extension: 'rb', runtime: null },
+] as const;
+
+export type LanguageId = typeof SUPPORTED_VISUALIZER_LANGUAGES[number]['id'];
+export type AnalysisMode = 'graph' | 'execution';
+export const MAX_CHARS = 50000;
+export const MAX_STEPS = 1000;
+export const TIMEOUT_MS = 3000;

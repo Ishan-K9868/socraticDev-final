@@ -159,7 +159,7 @@ const features = [
             </svg>
         ),
         title: 'Code Visualizer',
-        description: 'Paste Python code and instantly see its call graph and execution trace. Understand function relationships and debug visually.',
+        description: 'Map calls in ten languages. Replay Python, JavaScript and TypeScript one step at a time.',
         color: 'secondary',
         gradient: 'from-secondary-500/20 to-secondary-500/5',
     },

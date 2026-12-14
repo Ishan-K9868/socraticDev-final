@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import json
 import logging
 import subprocess
@@ -456,7 +457,21 @@ _TRACE_RUNNER_SCRIPT = textwrap.dedent(
     truncated = False
     error = None
     error_code = None
-    stdout_buffer = io.StringIO()
+
+    class TraceLimit(BaseException):
+        pass
+
+    class OutputBuffer(io.StringIO):
+        def write(self, text):
+            global truncated
+            remaining = 32768 - self.tell()
+            if len(text) > remaining:
+                super().write(text[:remaining])
+                truncated = True
+                raise TraceLimit()
+            return super().write(text)
+
+    stdout_buffer = OutputBuffer()
     stderr_buffer = io.StringIO()
     output_len = 0
 
@@ -464,7 +479,7 @@ _TRACE_RUNNER_SCRIPT = textwrap.dedent(
         global truncated, output_len
         if len(steps) >= max_steps:
             truncated = True
-            return False
+            raise TraceLimit()
 
         line = int(getattr(frame, "f_lineno", 1))
         variables = snapshot_locals(frame.f_locals)
@@ -479,14 +494,12 @@ _TRACE_RUNNER_SCRIPT = textwrap.dedent(
             "variables": variables,
             "callStack": list(call_stack),
         }
-        if delta.strip():
-            step["output"] = delta.rstrip("\\n")
+        if delta:
+            step["output"] = delta
         steps.append(step)
         return True
 
     def tracer(frame, event, arg):
-        global truncated, error, error_code
-
         if frame.f_code.co_filename != "<user_code>":
             return tracer
 
@@ -517,8 +530,6 @@ _TRACE_RUNNER_SCRIPT = textwrap.dedent(
         if event == "exception":
             exc_type, exc_value, _ = arg
             append_step(frame, "execute", f"Exception {exc_type.__name__}: {exc_value}")
-            error = f"{exc_type.__name__}: {exc_value}"
-            error_code = "runtime_error"
             return tracer
 
         return tracer
@@ -530,6 +541,8 @@ _TRACE_RUNNER_SCRIPT = textwrap.dedent(
         sys.settrace(tracer)
         with redirect_stdout(stdout_buffer), redirect_stderr(stderr_buffer):
             exec(compiled, globals_env, globals_env)
+    except TraceLimit:
+        pass
     except Exception as exc:
         if not error:
             error = f"{type(exc).__name__}: {exc}"
@@ -557,6 +570,10 @@ class VisualizerAIService:
     """Deterministic visualizer service (name kept for compatibility)."""
 
     engine_name = "python_deterministic"
+
+    def __init__(self) -> None:
+        # A trace subprocess can consume up to 256 MiB. Bound concurrent runners per API worker.
+        self._execution_slots = asyncio.Semaphore(2)
 
     async def analyze(
         self,
@@ -598,7 +615,10 @@ class VisualizerAIService:
                 }
                 return payload
 
-            payload = self._analyze_execution_trace(code, max_steps=max_steps, timeout_ms=timeout_ms)
+            async with self._execution_slots:
+                payload = await asyncio.to_thread(
+                    self._analyze_execution_trace, code, max_steps=max_steps, timeout_ms=timeout_ms
+                )
             meta = AnalysisMeta(
                 engine=self.engine_name,
                 truncated=bool(payload.get("truncated", False)),
@@ -658,6 +678,7 @@ class VisualizerAIService:
             stdout, stderr = process.communicate(json.dumps(payload), timeout=timeout_ms / 1000.0)
         except subprocess.TimeoutExpired:
             process.kill()
+            process.communicate()
             return {
                 "steps": [],
                 "finalOutput": "",
@@ -711,7 +732,7 @@ class VisualizerAIService:
                 "callStack": [str(frame) for frame in call_stack],
             }
             output = item.get("output")
-            if output is not None and str(output).strip():
+            if output is not None:
                 step["output"] = str(output)
             steps.append(step)
 
@@ -720,7 +741,7 @@ class VisualizerAIService:
             "finalOutput": str(raw.get("finalOutput", "")),
             "error": raw.get("error"),
             "error_code": raw.get("error_code"),
-            "truncated": bool(raw.get("truncated", False) or len(steps) >= max_steps),
+            "truncated": bool(raw.get("truncated", False)),
         }
 
 
