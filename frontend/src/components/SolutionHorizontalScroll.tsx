@@ -270,7 +270,7 @@ function CodeVisualizerSection() {
 
                     <p className="text-lg text-[color:var(--color-text-secondary)]">
                         Explore call graphs in ten languages. Watch variables and the call stack
-                        change as you step through Python, JavaScript or TypeScript.
+                        change as you step through a program, then test your predictions in the Dojo.
                     </p>
                 </motion.div>
 

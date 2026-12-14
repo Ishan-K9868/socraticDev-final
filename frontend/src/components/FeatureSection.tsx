@@ -159,7 +159,7 @@ const features = [
             </svg>
         ),
         title: 'Code Visualizer',
-        description: 'Map calls in ten languages. Replay Python, JavaScript and TypeScript one step at a time.',
+        description: 'Map calls in ten languages. Replay a program, watch data change and predict the next value.',
         color: 'secondary',
         gradient: 'from-secondary-500/20 to-secondary-500/5',
     },

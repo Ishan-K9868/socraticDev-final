@@ -1,3 +1,4 @@
+import { readHeap } from './memory';
 import { transform } from '@babel/standalone';
 import type { NodePath, PluginObj, types as T } from '@babel/core';
 import variant from '@jitl/quickjs-wasmfile-release-sync';
@@ -105,18 +106,45 @@ const { mark: HOOK, console } = ((send) => {
         }
         return ((array ? '[' : '{') + values.join(', ') + (array ? ']' : '}')).slice(0, 240);
     }
+    const identities = new WeakMap();
+    let count = 0;
+    function capture(readers) {
+        const roots = Object.create(null), vars = Object.create(null), objects = [];
+        let budget = 64;
+        function visit(value) {
+            if (!value || typeof value !== 'object') return null;
+            if (!identities.has(value)) identities.set(value, String(++count));
+            const id = identities.get(value);
+            if (objects.some(o => o.id === id)) return id;
+            if (!budget || objects.length >= 16) return null;
+            const node = {id, kind: Array.isArray(value) ? 'array' : 'object', entries: []};
+            objects.push(node);
+            for (const key of Object.keys(value)) {
+                if (!budget || node.entries.length === 20) { node.partial = true; break; }
+                budget--;
+                const prop = descriptor(value, key);
+                if (!prop || !('value' in prop)) continue;
+                const link = visit(prop.value);
+                node.entries.push([key.slice(0, 40), link ? '@' + link : show(prop.value).slice(0, 50), link]);
+            }
+            return id;
+        }
+        for (const [name, read] of readers) {
+            try {
+                const value = read();
+                if (typeof value === 'function') continue;
+                vars[name] = show(value);
+                const id = visit(value);
+                if (id) roots[name] = id;
+            } catch {}
+        }
+        return [vars, {roots, objects}];
+    }
     function log(...items) {
         send(stringify([0, 'output', items.map(v => typeof v === 'string' ? v : show(v)).join(' ').slice(0, 8192) + '\\n']));
     }
     return {console: {log, warn: log, info: log, error: log}, mark(line, action, label, readers) {
-        const vars = Object.create(null);
-        for (const [name, read] of readers) {
-            try {
-                const value = read();
-                if (typeof value !== 'function') vars[name] = show(value);
-            } catch {}
-        }
-        send(stringify([line, action, label, vars]));
+        send(stringify([line, action, label, ...capture(readers)]));
     }};
 })(globalThis.__record);
 `;
@@ -142,7 +170,7 @@ async function trace(code: string, typed: boolean): Promise<ExecutionTrace> {
             if (truncated || !raw || vm.typeof(raw) !== 'string') return;
             const json = vm.getString(raw);
             if (json.length > 32000) { truncated = true; return; }
-            const [line, action, label, variables] = JSON.parse(json);
+            const [line, action, label, variables, heap] = JSON.parse(json);
             if (typeof label !== 'string' || !Number.isInteger(line)) return;
             if (action === 'output') {
                 const chunk = label.slice(0, 32768 - finalOutput.length);
@@ -157,7 +185,7 @@ async function trace(code: string, typed: boolean): Promise<ExecutionTrace> {
             if (steps.length >= MAX_STEPS || stack.length > 100) { truncated = true; return; }
             if (action === 'call') stack.push(label);
             steps.push({ line, action, description: action === 'call' ? 'Enter ' + label : label, variables,
-                callStack: [...stack], output });
+                heap: readHeap(heap), callStack: [...stack], output });
             output = '';
         });
         vm.setProp(vm.global, '__record', record);

@@ -181,3 +181,101 @@ print(factorial(5))`;
 
 console.log(factorial(5));`;
 }
+
+export function structures(language: LanguageId, sample: string) {
+    const python = language === 'python';
+    if (sample === 'recursion') {
+        if (language === 'java') return `class Factorial {
+    static int factorial(int n) {
+        if (n <= 1) return 1;
+        return n * factorial(n - 1);
+    }
+
+    public static void main(String[] args) {
+        System.out.println(factorial(5));
+    }
+}`;
+        if (language === 'cpp') return `#include <iostream>
+
+int factorial(int n) {
+    if (n <= 1) return 1;
+    return n * factorial(n - 1);
+}
+
+int main() {
+    std::cout << factorial(5) << std::endl;
+}`;
+        return recursion(python ? 'python' : language === 'javascript' ? 'javascript' : 'typescript');
+    }
+    if (sample === 'sort') {
+        if (python) return `items = [7, 2, 5, 1]
+alias = items
+for i in range(1, len(items)):
+    j = i
+    while j > 0 and items[j - 1] > items[j]:
+        items[j - 1], items[j] = items[j], items[j - 1]
+        j -= 1
+print(alias)`;
+        const java = language === 'java';
+        const cpp = language === 'cpp';
+        const typed = java || cpp;
+        const declaration = java ? 'int[] items = {7, 2, 5, 1};' : cpp ? 'std::vector<int> items = {7, 2, 5, 1};' : 'const items = [7, 2, 5, 1];\nconst alias = items;';
+        const length = cpp ? 'items.size()' : 'items.length';
+        const type = typed ? 'int' : 'let';
+        const body = `${declaration}
+for (${type} i = 1; i < ${length}; i++) {
+    ${type} j = i;
+    while (j > 0 && items[j - 1] > items[j]) {
+        ${type} old = items[j - 1];
+        items[j - 1] = items[j];
+        items[j] = old;
+        j--;
+    }
+}`;
+        const indent = (pad: string) => body.split('\n').map(l => pad + l).join('\n');
+        if (java) return `class Sort {
+    public static void main(String[] args) {
+${indent('        ')}
+        for (int x : items) System.out.println(x);
+    }
+}`;
+        if (cpp) return `#include <iostream>
+#include <vector>
+int main() {
+${indent('    ')}
+    for (int x : items) std::cout << x << std::endl;
+}`;
+        return body + '\nconsole.log(alias);';
+    }
+    if (sample === 'list') return python ? `tail = {"value": 8, "next": None}
+head = {"value": 3, "next": tail}
+middle = {"value": 5, "next": tail}
+head["next"] = middle
+cursor = head
+while cursor:
+    print(cursor["value"])
+    cursor = cursor["next"]` : `const tail = {value: 8, next: null};
+const head = {value: 3, next: tail};
+const middle = {value: 5, next: tail};
+head.next = middle;
+let cursor = head;
+while (cursor) {
+    console.log(cursor.value);
+    cursor = cursor.next;
+}`;
+    return python ? `left = {"value": 2}
+right = {"value": 9}
+root = {"value": 6, "left": left, "right": right}
+left["right"] = {"value": 4}
+right["left"] = {"value": 7}
+leaf = left["right"]
+leaf["value"] += 1
+print(root["left"]["right"]["value"])` : `const left = {value: 2};
+const right = {value: 9};
+const root = {value: 6, left, right};
+left.right = {value: 4};
+right.left = {value: 7};
+const leaf = left.right;
+leaf.value += 1;
+console.log(root.left.right.value);`;
+}

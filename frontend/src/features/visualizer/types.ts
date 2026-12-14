@@ -22,7 +22,13 @@ export interface CallGraph {
     meta?: AnalysisMeta;
 }
 
+export interface Heap {
+    roots: Record<string, string>;
+    objects: { id: string; kind: 'array' | 'object'; entries: [string, string, string | null][]; partial?: boolean }[];
+}
+
 export interface ExecutionStep {
+    heap?: Heap;
     line: number;
     action: 'execute' | 'call' | 'return' | 'assign' | 'condition' | 'loop';
     description: string;
@@ -54,9 +60,9 @@ export const SUPPORTED_VISUALIZER_LANGUAGES = [
     { id: 'python', name: 'Python', extension: 'py', runtime: 'CPython' },
     { id: 'javascript', name: 'JavaScript', extension: 'js', runtime: 'QuickJS' },
     { id: 'typescript', name: 'TypeScript', extension: 'ts', runtime: 'QuickJS' },
-    { id: 'java', name: 'Java', extension: 'java', runtime: null },
+    { id: 'java', name: 'Java', extension: 'java', runtime: 'Java subset' },
     { id: 'c', name: 'C', extension: 'c', runtime: null },
-    { id: 'cpp', name: 'C++', extension: 'cpp', runtime: null },
+    { id: 'cpp', name: 'C++', extension: 'cpp', runtime: 'C++ subset' },
     { id: 'csharp', name: 'C#', extension: 'cs', runtime: null },
     { id: 'go', name: 'Go', extension: 'go', runtime: null },
     { id: 'rust', name: 'Rust', extension: 'rs', runtime: null },

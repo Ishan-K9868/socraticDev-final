@@ -30,8 +30,12 @@ def exercise(page):
         loc(".view-lines").click(position={"x": 8, "y": 12})
         page.keyboard.press("Control+a")
         # Pasting preserves indentation. insert_text triggers auto-indent after every newline.
-        page.evaluate("text => navigator.clipboard.writeText(text)", code)
-        page.keyboard.press("Control+v")
+        if "\n" in code:
+            page.evaluate("text => navigator.clipboard.writeText(text)", code)
+            page.keyboard.press("Control+v")
+        else:
+            page.keyboard.insert_text(code)
+        expect(loc(".view-lines")).to_contain_text(code.splitlines()[0][:20])
         expect(slider).to_have_count(0)
 
     def run():
@@ -66,7 +70,7 @@ def exercise(page):
     expect(loc(".vz-symbol")).to_have_count(5)
     assert not requests
     click("Execution trace")
-    for lang in ("python", "javascript", "typescript"):
+    for lang in ("java", "cpp", "python", "javascript", "typescript"):
         language.select_option(lang)
         run()
         expect(console).to_contain_text("No output yet")
@@ -93,6 +97,15 @@ def exercise(page):
         expect(loc(".vz-stack")).to_contain_text("factorial")
         click("Last step")
         expect(console).to_have_text("120")
+        if lang in ("cpp", "java"):
+            click("Live graph")
+            expect(loc(".vz-focused")).to_contain_text("main")
+            slider.fill("8")
+            expect(loc(".vz-focused")).to_contain_text("factorial")
+            expect(loc(".vz-focused")).to_contain_text("4×")
+            click("First step")
+            expect(loc(".vz-symbol[title=factorial]")).to_contain_text("0×")
+            click("State")
     assert len(requests) == 2, requests
 
     edit("let n: number = 0; while (true) n++;")
@@ -120,9 +133,61 @@ def exercise(page):
     expect(console).to_have_text("1")
     assert len(requests) == 2
 
+    page.on("dialog", lambda dialog: dialog.accept())
+    for lang in ("java", "cpp", "python", "javascript", "typescript"):
+        language.select_option(lang)
+        example.select_option("sort")
+        run()
+        click("Last step")
+        expect(console).to_have_text("1 2 5 7" if lang in ("cpp", "java") else "[1, 2, 5, 7]")
+        click("Memory")
+        expect(loc(".vz-object").filter(has_text="items").locator(".vz-cells code")).to_have_text(["1", "2", "5", "7"])
+        if lang == "javascript":
+            slider.fill("7")
+            expect(loc(".vz-memory")).to_contain_text("Shared reference")
+            expect(loc(".vz-cells code")).to_have_text(["2", "7", "5", "1"])
+            slider.fill("5")
+            expect(loc(".vz-cells code")).to_have_text(["7", "2", "5", "1"])
+        click("State")
+    assert len(requests) == 3
+    for lang, sample, size in (("python", "tree", 5), ("typescript", "list", 3)):
+        language.select_option(lang)
+        example.select_option(sample)
+        run()
+        click("Last step")
+        click("Memory")
+        expect(loc(".vz-net rect")).to_have_count(size)
+        expect(loc(".vz-net polyline")).to_have_count(size - 1)
+        click("First step")
+        if lang == "python":
+            expect(loc(".vz-net")).to_have_count(0)
+            click("Show data")
+        # Python records before the first assignment, TypeScript immediately after it.
+        expect(loc(".vz-net rect")).to_have_count(1)
+        expect(loc(".vz-net polyline")).to_have_count(0)
+    language.select_option("cpp")
+    edit("int main() { int a[] = {1, 2}; return a[3]; }")
+    run()
+    expect(loc(".vz-warning")).to_contain_text("out of bounds")
+    language.select_option("java")
+    edit("class A { static void main(String[] args) { while (true) { } } }")
+    run()
+    expect(loc(".vz-warning")).to_contain_text("partial")
+    click("Call graph")
+    example.select_option("checkout")
     page.set_viewport_size({"width": 390, "height": 840})
     language.select_option("java")
     expect(loc(".vz-symbol").first).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.goto(URL.replace("/visualizer", "/dojo"), wait_until="domcontentloaded", timeout=60000)
+    page.get_by_role("link", name="Trace predictions").click()
+    click("Start quiz")
+    expect(loc(".vz-predict")).to_contain_text("After line 4")
+    for i, answer in enumerate(["18", "43", "55", "45"]):
+        loc(".vz-options").get_by_role("button", name=answer, exact=True).click()
+        expect(loc(".vz-answer")).to_contain_text("Correct")
+        click("See score" if i == 3 else "Next checkpoint")
+    expect(loc(".vz-predict")).to_contain_text("4 of 4 correct")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
 
@@ -133,4 +198,4 @@ if __name__ == "__main__":
         context = browser.new_context(viewport={"width": 1360, "height": 850}, permissions=["clipboard-read", "clipboard-write"])
         exercise(context.new_page())
         browser.close()
-        print("Passed all ten graph examples and three execution runtimes.")
+        print("Passed all ten graph examples and five playback languages, memory, live calls and Dojo predictions.")

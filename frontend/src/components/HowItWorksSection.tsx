@@ -86,7 +86,7 @@ const steps = [
     {
         number: '04',
         title: 'Visualize & Debug',
-        description: 'Explore call graphs in ten languages. Trace Python, JavaScript and TypeScript to see how each step changes your variables.',
+        description: 'Explore call graphs in ten languages. Replay Python, JavaScript, TypeScript and learning subsets of Java and C++ to see how each step changes your variables.',
         icon: (
             <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}

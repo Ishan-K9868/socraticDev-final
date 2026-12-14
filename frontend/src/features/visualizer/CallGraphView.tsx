@@ -1,3 +1,4 @@
+import type { Activity } from './LiveCalls';
 import { useMemo, useState, useEffect, useRef } from 'react';
 import ReactFlow, { Background, Controls, Handle, MarkerType, Position, useNodesState, type Edge,
     BaseEdge, type EdgeProps, type NodeProps, type ReactFlowInstance } from 'reactflow';
@@ -11,11 +12,11 @@ const badges = { function: 'ƒ', class: 'C', method: 'm', module: '{}', variable
 const width = 182;
 const height = 68;
 
-function SymbolCard({ data }: NodeProps<GraphNode & { recursive: boolean }>) {
+function SymbolCard({ data }: NodeProps<GraphNode & { recursive: boolean; visits?: number }>) {
     return <div className={'vz-symbol vz-' + kind(data)} style={{ width, height }} title={data.name}>
         <Handle type="target" position={Position.Top} />
         <span>{badges[kind(data)]}</span>
-        <div><strong>{data.name}</strong><small>{kind(data)} {data.line && ' · L' + data.line} {data.recursive && ' · ↻'}</small></div>
+        <div><strong>{data.name}</strong><small>{data.visits === undefined ? kind(data) : data.visits + '×'} {data.line && ' · L' + data.line} {data.recursive && ' · ↻'}</small></div>
         <Handle type="source" position={Position.Bottom} />
     </div>;
 }
@@ -72,11 +73,12 @@ function layout(graph: CallGraph, external: boolean) {
 
 interface Props {
     graph: CallGraph;
+    activity?: Activity;
     selected?: string;
     select: (id?: string, line?: number) => void;
 }
 
-export default function CallGraphView({ graph, selected, select }: Props) {
+export default function CallGraphView({ graph, selected, select, activity }: Props) {
     const container = useRef<HTMLDivElement>(null);
     const [external, setExternal] = useState(true);
     const [instance, setInstance] = useState<ReactFlowInstance>();
@@ -96,20 +98,24 @@ export default function CallGraphView({ graph, selected, select }: Props) {
     }, [model, instance]);
     const connected = graph.edges.filter(e => e.from === selected || e.to === selected);
     const related = new Set(connected.flatMap(e => [e.from, e.to]));
-    const active = nodes.map(n => ({ ...n, className: n.id === selected ? 'vz-focused' :
+    const active = nodes.map(n => ({ ...n,
+        data: activity ? { ...n.data, visits: activity.count.get(n.id) || 0 } : n.data,
+        className: activity ? n.id === selected ? 'vz-focused' : activity.active.includes(n.id) ? 'vz-onstack'
+            : activity.count.has(n.id) ? '' : 'vz-dim' : n.id === selected ? 'vz-focused' :
         current && !related.has(n.id) ? 'vz-dim' : '' }));
     const moved = new Set(nodes.filter((n, i) => n.position.x !== model.nodes[i]?.position.x
         || n.position.y !== model.nodes[i]?.position.y).map(n => n.id));
     const edges = model.edges.map(e => ({
         ...e, type: moved.has(e.source) || moved.has(e.target) ? 'default' : e.type,
-        className: current && e.source !== selected && e.target !== selected ? 'vz-dim' : '',
+        animated: !!activity?.active.some((id, i) => id === e.target && activity.active[i - 1] === e.source),
+        className: activity ? activity.links.has(e.source + '/' + e.target) ? 'vz-taken' : 'vz-dim' : current && e.source !== selected && e.target !== selected ? 'vz-dim' : '',
         style: { ...e.style, ...(e.source === selected || e.target === selected ? { stroke: 'var(--accent)', strokeWidth: 2.3 } : {}) },
     }));
     return <>
         <div className="vz-bar vz-info">
             <b>{nodes.length} nodes</b> · {graph.edges.filter(e => model.nodes.some(n => n.id === e.to)).length} links
             <span className="vz-push" />
-            <label><input type="checkbox" checked={external} onChange={() => { select(); setExternal(!external); }} /> External</label>
+            {activity ? <span>Recorded calls · Lighter paths unvisited</span> : <label><input type="checkbox" checked={external} onChange={() => { select(); setExternal(!external); }} /> External</label>}
         </div>
         <div className="vz-canvas" ref={container}>
             <ReactFlow nodes={active} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange}
@@ -122,7 +128,9 @@ export default function CallGraphView({ graph, selected, select }: Props) {
         </div>
         <div className="vz-inspector">
             {graph.meta?.truncated && <p role="alert">Graph limited to 120 nodes and 240 links.</p>}
-            {current ? <>
+            {activity ? <><strong>Active stack</strong>
+                <div className="vz-stack">{activity.active.map((id, i) => <span key={i}>{graph.nodes.find(n => n.id === id)?.name}</span>)}</div>
+            </> : current ? <>
                 <strong>{current.name}</strong> · {kind(current)} {current.line && ' · Line ' + current.line}
                 <div className="vz-links">
                     {connected.map(e => {
@@ -141,6 +149,6 @@ export default function CallGraphView({ graph, selected, select }: Props) {
                     'Select a node to jump to its source. Dashed links show imports, members or inheritance.'}</p>
             </>}
         </div>
-        <div className="vz-bar vz-bottom"><Icon name="graph" /> Static analysis · Dynamic calls may be unresolved</div>
+        <div className="vz-bar vz-bottom"><Icon name="graph" /> {activity ? 'Select a function to jump to its next call.' : 'Static analysis · Dynamic calls may be unresolved'}</div>
     </>;
 }

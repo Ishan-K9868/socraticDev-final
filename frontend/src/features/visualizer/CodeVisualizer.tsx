@@ -1,20 +1,23 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import ThemeToggle from '../../components/ThemeToggle';
 import CallGraphView from './CallGraphView';
 import ExecutionAnimator from './ExecutionAnimator';
 import CodeInputPanel from './CodeInputPanel';
 import { Icon } from './Icon';
-import { examples, recursion } from './examples';
+import { examples, structures } from './examples';
 import { useCodeAnalysis } from './useCodeAnalysis';
 import { SUPPORTED_VISUALIZER_LANGUAGES as languages, type AnalysisMode, type LanguageId } from './types';
 import './visualizer.css';
 
 export default function CodeVisualizer() {
-    const [language, setLanguage] = useState<LanguageId>('python');
+    const [params] = useSearchParams();
+    const practice = params.get('practice') === 'predict';
+    const [language, setLanguage] = useState<LanguageId>(practice ? 'javascript' : 'python');
     const [drafts, setDrafts] = useState(examples);
-    const [mode, setMode] = useState<AnalysisMode>('graph');
+    const [mode, setMode] = useState<AnalysisMode>(practice ? 'execution' : 'graph');
     const [index, seek] = useState(0);
+    const [quizLine, highlight] = useState<number>();
     const [visit, setVisit] = useState(0);
     const [selection, setSelection] = useState<{ id?: string; line?: number }>({});
     const [full, setFull] = useState(false);
@@ -22,10 +25,10 @@ export default function CodeVisualizer() {
     const code = drafts[language];
     const config = languages.find(lang => lang.id === language)!;
     const mapping = mode === 'graph';
-    const line = mapping ? selection.line : executionTrace?.steps[index]?.line;
+    const line = mapping ? selection.line : quizLine ?? executionTrace?.steps[index]?.line;
     const canRun = Boolean(config.runtime || mapping);
 
-    useEffect(() => { void analyze('graph', 'python', examples.python); }, [analyze]);
+    useEffect(() => { if (!practice) void analyze('graph', 'python', examples.python); }, [analyze, practice]);
 
     function changeCode(text: string) {
         reset();
@@ -53,7 +56,7 @@ export default function CodeVisualizer() {
         changeCode(sample);
         if (mapping) void analyze('graph', language, sample);
     }
-    const action = mapping ? 'Map code' : 'Run trace';
+    const action = mapping ? 'Map code' : practice ? 'Start quiz' : 'Run trace';
 
     return <main className="vz" data-cursor="hidden" data-full={full}>
         <header>
@@ -81,11 +84,13 @@ export default function CodeVisualizer() {
                     <select aria-label="Load example" value="" onChange={e => {
                         if (e.target.value === 'checkout') load(examples[language]);
                         if (e.target.value === 'blank') load('');
-                        if (e.target.value === 'recursion' && (language === 'python' || language === 'javascript' || language === 'typescript')) load(recursion(language));
+                        if (["recursion", "sort", "list", "tree"].includes(e.target.value)) load(structures(language, e.target.value));
                     }}>
                         <option disabled value="">Examples</option>
                         <option value="checkout">Cart checkout</option>
                         {config.runtime && <option value="recursion">Recursion</option>}
+                        {config.runtime && <option value="sort">Insertion sort</option>}
+                        {(config.runtime === "QuickJS" || language === "python") && <><option value="list">Linked list</option><option value="tree">Binary tree</option></>}
                         <option value="blank">Blank file</option>
                     </select>
                     <span className="vz-push" />
@@ -113,7 +118,7 @@ export default function CodeVisualizer() {
                     <Icon name={mapping ? 'graph' : 'trace'} />
                     <h2>{mapping ? 'Call graph' : 'Execution trace'}</h2>
                     <span className="vz-push" />
-                    <small>{mapping ? 'Local parser' : config.runtime === 'CPython' ? 'Python server' : config.runtime ? 'Local runtime' : 'Graph only'}</small>
+                    <small>{mapping ? 'Local parser' : config.runtime === 'CPython' ? 'Python server' : config.runtime === 'QuickJS' ? 'Local runtime' : config.runtime || 'Graph only'}</small>
                     <button aria-label={full ? 'Show editor' : 'Expand visualization'} onClick={() => setFull(!full)}><Icon name="expand" /></button>
                 </div>
                 {isAnalyzing || error || !(mapping ? callGraph : executionTrace) ?
@@ -122,10 +127,12 @@ export default function CodeVisualizer() {
                         {isAnalyzing ? <h2 role="status">{mapping ? 'Mapping calls…' : 'Recording execution…'}</h2>
                             : error ? <><h2>Analysis stopped</h2><pre role="alert">{error}</pre></>
                             : !canRun ? <><h2>{config.name} supports call graphs</h2>
-                                <p>Step through code in Python, JavaScript or TypeScript. Your {config.name} draft stays here when you switch.</p></>
-                            : <><h2>{mapping ? 'Map this snippet' : 'Step through your program'}</h2>
+                                <p>Try Python, JavaScript, TypeScript, or our Java and C++ learning subsets. Your {config.name} draft stays here when you switch.</p></>
+                            : <><h2>{mapping ? 'Map this snippet' : practice ? 'Predict the next value' : 'Step through your program'}</h2>
+                                {practice && !mapping && <p>Make predictions about this program, then check them against its actual execution.</p>}
                                 <p>{mapping ? 'Parse functions and their connections locally without running code.'
                                     : language === 'python' ? 'Run on the configured Python server. Use a self-contained snippet without secrets.'
+                                    : language === 'java' || language === 'cpp' ? 'Local learning interpreter for main, functions, integer arithmetic, loops, one-dimensional arrays and vectors. Full compiler features and external libraries are unavailable.'
                                     : 'Runs locally in QuickJS. Use synchronous code without imports or browser APIs.'}
                                     {language === 'typescript' && ' Types are stripped without type checking.'}</p></>}
                         {!isAnalyzing && canRun && <button className="vz-primary" disabled={!code.trim()} onClick={run}>
@@ -133,7 +140,7 @@ export default function CodeVisualizer() {
                         </button>}
                     </div>
                     : mapping ? <CallGraphView graph={callGraph!} selected={selection.id} select={(id, line) => setSelection({ id, line })} />
-                    : <ExecutionAnimator visit={visit} trace={executionTrace!} index={index} seek={seek} code={code} />}
+                    : <ExecutionAnimator language={language} highlight={highlight} source={callGraph} practice={practice} visit={visit} trace={executionTrace!} index={index} seek={seek} code={code} />}
             </section>
         </div>
     </main>;

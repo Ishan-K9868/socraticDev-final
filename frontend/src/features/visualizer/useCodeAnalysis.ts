@@ -1,3 +1,4 @@
+import { readHeap } from './memory';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { CallGraph, ExecutionTrace, LanguageId, AnalysisMode, ExecutionStep, MAX_CHARS, MAX_STEPS, TIMEOUT_MS } from './types';
 import { useAnalytics } from '../analytics/useAnalytics';
@@ -27,7 +28,7 @@ function sanitizeTrace(raw: Partial<ExecutionTrace>): ExecutionTrace {
             const callStack = Array.isArray(item?.callStack) ? item.callStack.map((v: unknown) => String(v)) : [];
             const output = item?.output == null ? undefined : String(item.output);
 
-            return { line, action, description, variables, callStack, output } as ExecutionStep;
+            return { line, action, description, variables, callStack, output, heap: readHeap(item.heap) } as ExecutionStep;
         })
         .filter((s: ExecutionStep | null): s is ExecutionStep => s !== null);
 
@@ -52,9 +53,9 @@ function sanitizeTrace(raw: Partial<ExecutionTrace>): ExecutionTrace {
     };
 }
 
-function localAnalysis(mode: AnalysisMode, language: LanguageId, code: string, signal: AbortSignal) {
+export function localAnalysis(mode: AnalysisMode, language: LanguageId, code: string, signal: AbortSignal) {
     return new Promise<CallGraph | ExecutionTrace>((resolve, reject) => {
-        const worker = mode === 'graph'
+        const worker = mode === 'graph' || language === 'java' || language === 'cpp'
             ? new Worker(new URL('./graph.worker.ts', import.meta.url), { type: 'module' })
             : new Worker(new URL('./trace.worker.ts', import.meta.url), { type: 'module' });
         const stop = () => {
@@ -71,7 +72,7 @@ function localAnalysis(mode: AnalysisMode, language: LanguageId, code: string, s
             if (data.error) reject(new Error(data.error));
             else resolve(data.result);
         };
-        worker.postMessage({ code, language });
+        worker.postMessage({ code, language, mode });
     });
 }
 

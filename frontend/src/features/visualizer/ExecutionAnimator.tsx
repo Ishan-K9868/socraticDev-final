@@ -1,5 +1,9 @@
+import { MemoryView } from './MemoryView';
+import { LiveCalls } from './LiveCalls';
+import { questions } from './questions';
+import { Prediction } from './Prediction';
 import { useEffect, useState, useRef, useMemo } from 'react';
-import type { ExecutionTrace } from './types';
+import type { CallGraph, ExecutionTrace, LanguageId } from './types';
 import { Icon } from './Icon';
 
 interface Props {
@@ -8,10 +12,20 @@ interface Props {
     visit: number;
     seek: (index: number) => void;
     code: string;
+    source: CallGraph | null;
+    highlight: (line?: number) => void;
+    language: LanguageId;
+    practice: boolean;
 }
 
-export default function ExecutionAnimator({ trace, index, seek, code, visit }: Props) {
+export default function ExecutionAnimator({ trace, index, seek, code, visit, source: graph, practice, highlight, language }: Props) {
     const { steps } = trace;
+    const panels = ['State', 'Memory', 'Live graph', 'Predict'] as const;
+    const [panel, setPanel] = useState<typeof panels[number]>(practice ? 'Predict' : 'State');
+    const rounds = useMemo(() => questions(trace), [trace]);
+    useEffect(() => {
+        if (panel === 'Predict' && rounds.length) seek(rounds[0].before);
+    }, [panel, rounds, seek]);
     const [watch, setWatch] = useState('');
     const [speed, setSpeed] = useState(1);
     const [playing, setPlaying] = useState(false);
@@ -57,6 +71,7 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit }: P
         if (pre) pre.scrollTop = pre.scrollHeight;
     }, [output]);
     useEffect(() => {
+        if (panel === 'Predict') return;
         function key(e: KeyboardEvent) {
             if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest('input,textarea,select,[contenteditable],.monaco-editor')) return;
             if (e.key === 'ArrowLeft') jump(index - 1);
@@ -70,6 +85,9 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit }: P
     });
 
     return <div className="vz-playback">
+        <div className="vz-tabs">{panels.map(option => <button key={option} aria-pressed={panel === option}
+            onClick={() => { setPlaying(false); setPanel(option); }}>{option}</button>)}</div>
+        {panel === 'Predict' ? <Prediction highlight={highlight} rounds={rounds} trace={trace} seek={seek} leave={() => setPanel('State')} /> : <>
         <div className="vz-transport">
             <div className="vz-bar">
                 <b>Step {index + 1} / {steps.length}</b>
@@ -86,7 +104,11 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit }: P
             </div>
             <input type="range" aria-label="Execution step" min={0} max={last} value={index} onChange={e => jump(Number(e.target.value))} />
         </div>
-        <div className="vz-scroller">
+        {trace.meta?.truncated && <p className="vz-warning">Recording limit reached. This trace is partial.</p>}
+        {trace.error && <p role="alert" className="vz-warning">Execution stopped · {trace.error}</p>}
+        {panel === 'Memory' ? <MemoryView trace={trace} index={index} jump={jump} />
+        : panel === 'Live graph' ? <LiveCalls language={language} code={code} trace={trace} index={index} source={graph} jump={jump} />
+        : <><div className="vz-scroller">
             <div className="vz-jumps">
                 <button disabled={index === last} onClick={() => {
                     const next = steps.findIndex((s, i) => i > index && s.callStack.length <= step.callStack.length);
@@ -98,8 +120,6 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit }: P
                 }}>Step out</button>
                 <span>Click a source line to revisit it</span>
             </div>
-            {trace.meta?.truncated && <p className="vz-warning">Recording limit reached. This trace is partial.</p>}
-            {trace.error && <p role="alert" className="vz-warning">Execution stopped · {trace.error}</p>}
             <div className="vz-event">
                 <small>Line {step.line} · {step.action}</small>
                 <strong>{step.description}</strong>
@@ -128,6 +148,8 @@ export default function ExecutionAnimator({ trace, index, seek, code, visit }: P
             <h3>Console</h3>
             <pre ref={outputRef} className="vz-output">{output || <span>No output yet</span>}</pre>
         </div>
-        <div className="vz-bar vz-bottom"><Icon name="trace" /> {trace.meta?.engine === 'QuickJS' ? 'QuickJS · Assignments shown after update' : 'CPython · Locals shown before each line'}</div>
+        <div className="vz-bar vz-bottom"><Icon name="trace" /> {trace.meta?.engine === 'QuickJS' ? 'QuickJS · Assignments shown after update' : trace.meta?.engine?.endsWith('subset') ? trace.meta.engine + ' · Local interpreter' : 'CPython · Locals shown before each line'}</div>
+        </>}
+        </>}
     </div>;
 }

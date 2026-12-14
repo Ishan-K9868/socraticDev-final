@@ -87,7 +87,7 @@ const TOOLS: Tool[] = [
         id: 'visualizer',
         title: 'Visualizer',
         tagline: 'See Code Run',
-        description: 'Map calls in ten languages. Step through Python, JavaScript and TypeScript with live variable tracking.',
+        description: 'Map calls in ten languages. Step through code, inspect memory and predict the next value.',
         path: '/visualizer',
         accentColor: '#00D4AA',
         icon: <VisualizerIcon />,
